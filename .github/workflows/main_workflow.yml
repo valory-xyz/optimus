@@ -88,11 +88,36 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python-version }}
+          # 3.11 is only for the venv of the Safety scan step below. The
+          # last version listed is the job's default interpreter.
+          python-version: |
+            3.11
+            ${{ matrix.python-version }}
       - name: Install dependencies
         run: pip install 'tomte[tox,cli] @ git+https://github.com/valory-xyz/tomte.git@v0.7.3' tox-uv
-      - name: Security checks
-        run: tomte tox -p -e safety -e bandit
+      - name: Safety scan
+        env:
+          # ``safety`` imports ``nltk``, whose import guard blocks ``regex``
+          # unless this escape hatch is set.
+          NLTK_DISABLE_IMPORT_SECURITY: "1"
+        # The safety venv is built by the toolchain, so its own ``pip``,
+        # ``setuptools`` and ``filelock`` are upgraded to patched versions
+        # before the scan; patched ``filelock`` needs Python 3.11. Same
+        # override as trader's ``common_checks.yaml``.
+        # TODO: drop ``base_python``, the upgrades and 3.11 in
+        # ``setup-python`` once tomte's ``safety`` scans only the project's
+        # requirements (tomte v0.8.0).
+        run: |
+          tomte tox -e safety \
+            -x 'testenv:safety.passenv+=NLTK_DISABLE_IMPORT_SECURITY' \
+            -x 'testenv:safety.base_python=python3.11' \
+            -x 'testenv:safety.commands_pre+=python -m ensurepip --upgrade
+                python -m pip install --upgrade pip>=26.1.2 setuptools>=83.0.0 filelock>=4.2.1'
+      - name: Bandit scan
+        # Runs whether the safety scan passed or failed, but not on a
+        # cancelled run.
+        if: ${{ !cancelled() }}
+        run: tomte tox -e bandit
       - name: Check packages
         run: tomte tox -e check-packages
       - name: Check hash

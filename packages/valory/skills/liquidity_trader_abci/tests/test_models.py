@@ -34,12 +34,17 @@ import pytest
 import requests
 from eth_account import Account
 
+from packages.valory.connections.x402.clients.mech_standard import (
+    MechStandardRouteUnavailableError,
+    PAYMENT_TYPE_USDC,
+)
 from packages.valory.skills.liquidity_trader_abci.models import (
     CircuitBreakerState,
     Coingecko,
     CoingeckoRateLimiter,
     EndpointCircuitBreaker,
     Params,
+    STANDARD_ROUTE_RETRY_SECS,
     SharedState,
 )
 
@@ -445,20 +450,24 @@ class _StandardFacilitator:
     :param result: the delivered result, or ``None`` for a client-fault failure.
     """
 
-    def __init__(self, result: Any) -> None:
+    def __init__(self, result: Any, served: bool = True) -> None:
         self.result = result
+        self.served = served
         self.forms: List[Dict[str, str]] = []
 
     def send(self, request: requests.PreparedRequest) -> requests.Response:
         parts = urlsplit(str(request.url))
         response = requests.Response()
         response.status_code = 200
-        if parts.path.endswith("/send_signed_requests"):
+        if not self.served:
+            response.status_code = 404
+            payload: Dict[str, Any] = {"error": "not_found", "detail": "no route"}
+        elif parts.path.endswith("/send_signed_requests"):
             body = request.body
             text = body.decode() if isinstance(body, bytes) else str(body)
             form = dict(parse_qsl(text))
             self.forms.append(form)
-            payload: Dict[str, Any] = {"request_id": form["request_id"]}
+            payload = {"request_id": form["request_id"]}
         elif self.result is None:
             payload = {
                 "status": "failed",
@@ -474,6 +483,17 @@ class _StandardFacilitator:
             }
         response._content = json.dumps(payload).encode("utf-8")
         return response
+
+    def serving(self) -> Any:
+        """Answer every HTTP call the requests stack sends.
+
+        :return: the patch, as a context manager.
+        """
+        return patch.object(
+            requests.adapters.HTTPAdapter,
+            "send",
+            lambda _adapter, request, **_kw: self.send(request),
+        )
 
 
 class TestCoingecko:
@@ -500,10 +520,9 @@ class TestCoingecko:
             "use_mech_facilitator": False,
             "mech_facilitator_base_url": "https://facilitator.example",
             "mech_max_delivery_rate": None,
-            # The facilitator's own /mech/coingecko route; the standard route
-            # has its own tests.
             "mech_standard_route": False,
             "mech_facilitator_mech_addresses": "{}",
+            "mech_facilitator_payment_types": "{}",
             "mech_delivery_rate_limit": None,
             "mech_marketplace_addresses": '{"optimism": "0xmarketplace"}',
             "mech_pre_deposit_floor": 150000,
@@ -788,11 +807,7 @@ class TestCoingecko:
         cg = self._standard_coingecko()
         fake = _StandardFacilitator('{"bitcoin": {"usd": 1}}')
 
-        with patch.object(
-            requests.adapters.HTTPAdapter,
-            "send",
-            lambda _adapter, request, **_kw: fake.send(request),
-        ):
+        with fake.serving():
             success, data = cg.request(
                 "/api/v3/simple/price?ids=bitcoin", {}, Account.from_key(_STD_KEY)
             )
@@ -805,7 +820,6 @@ class TestCoingecko:
             "path": "api/v3/simple/price",
             "query": {"ids": "bitcoin"},
         }
-        # Twice the 0.001 USDC price, unless configured otherwise.
         assert form["delivery_rate"] == "2000"
         assert form["sender"] == _STD_SAFE
 
@@ -829,17 +843,92 @@ class TestCoingecko:
         cg = self._standard_coingecko()
         fake = _StandardFacilitator(None)
 
-        with patch.object(
-            requests.adapters.HTTPAdapter,
-            "send",
-            lambda _adapter, request, **_kw: fake.send(request),
-        ):
+        with fake.serving():
             success, data = cg.request(
                 "/api/v3/coins/nope", {}, Account.from_key(_STD_KEY)
             )
 
         assert success is False
         assert "client fault" in data["exception"]
+
+    def test_standard_route_signs_the_configured_payment_type(self) -> None:
+        """A configured payment type reaches the adapter, whatever the key's case."""
+        mech = "0x" + "77" * 20
+        payment_type = PAYMENT_TYPE_USDC.hex()
+        cg = self._standard_coingecko(
+            mech_facilitator_mech_addresses=json.dumps({"Optimism": mech}),
+            mech_facilitator_payment_types=json.dumps(
+                {"OPTIMISM": "0x" + payment_type}
+            ),
+        )
+
+        adapter = cg.paid_session(Account.from_key(_STD_KEY)).adapters["https://"]
+
+        assert adapter.mech_address == mech
+        assert adapter.payment_type == bytes.fromhex(payment_type)
+
+    def test_another_mech_without_a_payment_type_fails_the_call(self) -> None:
+        """A mech the client does not know needs its payment type configured."""
+        cg = self._standard_coingecko(
+            mech_facilitator_mech_addresses=json.dumps({"optimism": "0x" + "77" * 20})
+        )
+
+        success, data = cg.request(
+            "/api/v3/simple/price", {}, Account.from_key(_STD_KEY)
+        )
+
+        assert success is False
+        assert "payment type" in data["exception"]
+
+    def test_an_unserved_standard_route_falls_back_for_an_hour(self) -> None:
+        """A 404 on the standard route sends calls by /mech/coingecko until the pause ends."""
+        cg = self._standard_coingecko()
+        fake = _StandardFacilitator(None, served=False)
+        legacy = MagicMock()
+        legacy.get.return_value = MagicMock(
+            status_code=200, json=MagicMock(return_value={"price": 1.0})
+        )
+        signer = Account.from_key(_STD_KEY)
+        models_path = "packages.valory.skills.liquidity_trader_abci.models"
+
+        with (
+            fake.serving(),
+            patch(f"{models_path}.mech_requests", return_value=legacy) as mock_mech,
+            patch(f"{models_path}.monotonic", return_value=1000.0),
+        ):
+            assert cg.request("/api/v3/simple/price", {}, signer) == (
+                True,
+                {"price": 1.0},
+            )
+            assert cg.request("/api/v3/simple/price", {}, signer)[0] is True
+
+        mock_mech.assert_called_once()
+        assert legacy.get.call_count == 2
+        assert cg._standard_route_paused_until == 1000.0 + STANDARD_ROUTE_RETRY_SECS
+        with patch(
+            f"{models_path}.monotonic",
+            return_value=1000.0 + STANDARD_ROUTE_RETRY_SECS,
+        ):
+            assert cg._standard_route_in_use() is True
+
+    def test_a_404_with_the_standard_route_off_is_not_retried(self) -> None:
+        """Only a refusal of the standard route switches routes."""
+        cg = self._standard_coingecko(mech_standard_route=False)
+        session = MagicMock()
+        session.get.side_effect = MechStandardRouteUnavailableError(
+            status_code=404, error="not_found", detail="no route"
+        )
+
+        with patch(
+            "packages.valory.skills.liquidity_trader_abci.models.mech_requests",
+            return_value=session,
+        ) as mock_mech:
+            success, data = cg.request("/api/v3/simple/price", {}, MagicMock())
+
+        assert success is False
+        assert "not_found" in data["exception"]
+        mock_mech.assert_called_once()
+        assert cg._standard_route_paused_until == 0.0
 
     def test_x402_session_is_closed_after_each_request(self) -> None:
         """Only the mech session is long-lived; an x402 session is per call."""

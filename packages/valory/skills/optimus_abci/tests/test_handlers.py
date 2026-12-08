@@ -4662,8 +4662,7 @@ _PD_TOKEN = "0x0b2c639c533813f4aa9d7837caf62653d097ff85"
 _PD_ZERO = "0x0000000000000000000000000000000000000000"
 _PD_MECH = "0x6666666666666666666666666666666666666666"
 # FixedPriceTokenUSDC, padded to the 32 bytes the marketplace keys trackers by.
-_PD_PAYMENT_TYPE_HEX = "0x" + "6406bb5f".ljust(64, "0")
-_PD_PAYMENT_TYPE = bytes.fromhex(_PD_PAYMENT_TYPE_HEX[2:])
+_PD_PAYMENT_TYPE = bytes.fromhex("6406bb5f".ljust(64, "0"))
 _PD_FLOOR = 150000
 _PD_TARGET = 500000
 _PD_CAP = 500000
@@ -5522,14 +5521,20 @@ class TestTopUpSizing:
 class TestEnsureMechPreDeposit:
     """Cover the entry point that resolves the chain, Safe and EOA."""
 
-    def _wire(self, handler: Any) -> None:
+    def _wire(self, handler: Any, tracker: Any = None, mech: Any = None) -> None:
         """Give the handler a readable chain and a funded EOA.
 
         :param handler: the handler to wire.
+        :param tracker: the tracker stand-in; a funded one by default.
+        :param mech: the mech stand-in; one reporting USDC by default.
         """
         marketplace = _make_fake_contract(mapPaymentTypeBalanceTrackers=_PD_TRACKER)
-        tracker = _make_fake_contract(mapRequesterBalances=_PD_TARGET, token=_PD_TOKEN)
-        mech = _make_fake_contract(paymentType=_PD_PAYMENT_TYPE)
+        if tracker is None:
+            tracker = _make_fake_contract(
+                mapRequesterBalances=_PD_TARGET, token=_PD_TOKEN
+            )
+        if mech is None:
+            mech = _make_fake_contract(paymentType=_PD_PAYMENT_TYPE)
         _install_rpc(
             handler,
             {_PD_MARKETPLACE: marketplace, _PD_TRACKER: tracker, _PD_MECH: mech},
@@ -5552,7 +5557,6 @@ class TestEnsureMechPreDeposit:
         handler, _ = _make_predeposit_handler(
             safes={_PD_CHAIN: _PD_SAFE, "base": _PD_EOA}
         )
-        self._wire(handler)
         tracker = _make_fake_contract(mapRequesterBalances=_PD_TARGET, token=_PD_TOKEN)
         seen: list = []
 
@@ -5561,16 +5565,7 @@ class TestEnsureMechPreDeposit:
             return SimpleNamespace(call=MagicMock(return_value=_PD_TARGET))
 
         tracker.functions.mapRequesterBalances = _reads
-        _install_rpc(
-            handler,
-            {
-                _PD_MARKETPLACE: _make_fake_contract(
-                    mapPaymentTypeBalanceTrackers=_PD_TRACKER
-                ),
-                _PD_TRACKER: tracker,
-                _PD_MECH: _make_fake_contract(paymentType=_PD_PAYMENT_TYPE),
-            },
-        )
+        self._wire(handler, tracker=tracker)
         handler._ensure_mech_pre_deposit()
         assert seen == [Web3.to_checksum_address(_PD_SAFE)]
 
@@ -5620,15 +5615,8 @@ class TestEnsureMechPreDeposit:
     def test_an_unreadable_payment_type_deposits_nothing(self) -> None:
         """Without a payment type no tracker can be resolved."""
         handler, _ = _make_predeposit_handler()
-        self._wire(handler)
-        _install_rpc(
-            handler,
-            {
-                _PD_MARKETPLACE: _make_fake_contract(
-                    mapPaymentTypeBalanceTrackers=_PD_TRACKER
-                ),
-                _PD_MECH: _make_fake_contract(paymentType=ValueError("reverted")),
-            },
+        self._wire(
+            handler, mech=_make_fake_contract(paymentType=ValueError("reverted"))
         )
         handler._send_from_eoa = MagicMock()
         assert (

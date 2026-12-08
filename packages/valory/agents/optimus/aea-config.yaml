@@ -72,8 +72,8 @@ skills:
 - valory/abstract_abci:0.1.0:bafybeie5et43th2nta76cd3kpm3fmurd7oyzk3qxim76octvt56m6r2poi
 - valory/abstract_round_abci:0.1.0:bafybeifkxnvvgsldkb4rgejsoon2mvrmrnl7asy2nhenwss7hpwg3myflu
 - valory/funds_manager:0.1.0:bafybeiakhryfscssc474efrnpqevn7icn22f72jok65gkwxsercik4pthu
-- valory/liquidity_trader_abci:0.1.0:bafybeicbbytsedz6nevm4kcjvxsvgoqx466dxupcitvqgiu6ula5lsdkri
-- valory/optimus_abci:0.1.0:bafybeiatl4yaal63ir35qgyhngrrtbbbprqalpbta7wugiwzl4oft6ch3q
+- valory/liquidity_trader_abci:0.1.0:bafybeiddfekzgtnaotvttzj2fnt4ja2q6bdf4xdin2bgkpqbbv3l2drf34
+- valory/optimus_abci:0.1.0:bafybeiea3dzw4avw3lwfa3dphegtcov25tu6rw6ayhktk4v4kqw7od5kuu
 - valory/registration_abci:0.1.0:bafybeif4n2esdjvquomdkwktv7eolepskpo5jlqrfda2abxjqzy2ljsxzi
 - valory/reset_pause_abci:0.1.0:bafybeifrnmlscfiki7wojs6zasppefupd2wkjyq6orhdllfppjud7isrxi
 - valory/termination_abci:0.1.0:bafybeihkzdgk6bj6hsq7cc3i22e2bsmf2dthxu7nhw75s3rm5einhdhyfa
@@ -196,6 +196,7 @@ config:
   mech_max_delivery_rate: ${MECH_MAX_DELIVERY_RATE:int:100000}
   mech_standard_route: ${MECH_STANDARD_ROUTE:bool:true}
   mech_facilitator_mech_addresses: ${MECH_FACILITATOR_MECH_ADDRESSES:dict:{"optimism":"0xcB55661502c8AB004Ab79C58974f1284d803b3Bf","base":"0x131876A3542D0945f57886C59BE3dF55D651c8d6"}}
+  mech_facilitator_payment_types: ${MECH_FACILITATOR_PAYMENT_TYPES:dict:{"optimism":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3","base":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3"}}
   mech_delivery_rate_limits: ${MECH_CHAT_DELIVERY_RATE_LIMITS:dict:{"optimism":30000,"base":30000}}
 ---
 public_id: valory/funds_manager:0.1.0
@@ -243,6 +244,7 @@ models:
       mech_max_delivery_rate: ${MECH_MAX_DELIVERY_RATE:int:100000}
       mech_standard_route: ${MECH_STANDARD_ROUTE:bool:true}
       mech_facilitator_mech_addresses: ${MECH_FACILITATOR_MECH_ADDRESSES:str:{"optimism":"0xcB55661502c8AB004Ab79C58974f1284d803b3Bf","base":"0x131876A3542D0945f57886C59BE3dF55D651c8d6"}}
+      mech_facilitator_payment_types: ${MECH_FACILITATOR_PAYMENT_TYPES:str:{"optimism":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3","base":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3"}}
       mech_delivery_rate_limit: ${MECH_COINGECKO_DELIVERY_RATE_LIMIT:int:2000}
       mech_marketplace_addresses: ${MECH_MARKETPLACE_ADDRESSES:str:{"optimism":"0x46C0D07F55d4F9B5Eed2Fc9680B5953e5fd7b461"}}
       mech_pre_deposit_floor: ${MECH_PRE_DEPOSIT_FLOOR:int:150000}

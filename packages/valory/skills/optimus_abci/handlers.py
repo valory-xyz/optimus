@@ -1228,10 +1228,8 @@ class HttpHandler(BaseHttpHandler):
         :param chain: chain name.
         :return: the 32-byte payment type, or ``None`` when unreadable.
 
-        Read on chain from the configured facilitator mech, the mech every
-        paid call on this chain is addressed to, so nothing the facilitator
-        answers decides which pot is funded. Every address the deposit
-        touches is resolved from configuration.
+        Read on chain from the configured facilitator mech, never from a
+        facilitator answer.
         """
         mech_address = self.coingecko.mech_facilitator_mech_addresses.get(chain)
         if not mech_address:

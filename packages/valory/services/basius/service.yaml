@@ -6,7 +6,7 @@ aea_version: '>=2.0.0, <3.0.0'
 license: Apache-2.0
 fingerprint: {}
 fingerprint_ignore_patterns: []
-agent: valory/basius:0.1.0:bafybeibbe5fzm2k2quhs7uj2lqy2qck5xut4gpfysjkxj6o3lgmw55mwsq
+agent: valory/basius:0.1.0:bafybeichtlhjljae4fwpchgw2v6qrq2lvnjstrdv33q7gyzkqxmhbb4inm
 number_of_agents: 1
 deployment:
   agent:
@@ -161,6 +161,7 @@ models:
       mech_max_delivery_rate: ${MECH_MAX_DELIVERY_RATE:int:100000}
       mech_standard_route: ${MECH_STANDARD_ROUTE:bool:true}
       mech_facilitator_mech_addresses: ${MECH_FACILITATOR_MECH_ADDRESSES:str:{"optimism":"0xcB55661502c8AB004Ab79C58974f1284d803b3Bf","base":"0x131876A3542D0945f57886C59BE3dF55D651c8d6"}}
+      mech_facilitator_payment_types: ${MECH_FACILITATOR_PAYMENT_TYPES:str:{"optimism":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3","base":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3"}}
       mech_delivery_rate_limit: ${MECH_COINGECKO_DELIVERY_RATE_LIMIT:int:2000}
       mech_marketplace_addresses: ${MECH_MARKETPLACE_ADDRESSES:str:{"base":"0xf24eE42edA0fc9b33B7D41B06Ee8ccD2Ef7C5020"}}
       mech_pre_deposit_floor: ${MECH_PRE_DEPOSIT_FLOOR:int:150000}
@@ -229,6 +230,7 @@ config:
   mech_max_delivery_rate: ${MECH_MAX_DELIVERY_RATE:int:100000}
   mech_standard_route: ${MECH_STANDARD_ROUTE:bool:true}
   mech_facilitator_mech_addresses: ${MECH_FACILITATOR_MECH_ADDRESSES:dict:{"optimism":"0xcB55661502c8AB004Ab79C58974f1284d803b3Bf","base":"0x131876A3542D0945f57886C59BE3dF55D651c8d6"}}
+  mech_facilitator_payment_types: ${MECH_FACILITATOR_PAYMENT_TYPES:dict:{"optimism":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3","base":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3"}}
   mech_delivery_rate_limits: ${MECH_CHAT_DELIVERY_RATE_LIMITS:dict:{"optimism":30000,"base":30000}}
 ---
 public_id: valory/http_server:0.22.0

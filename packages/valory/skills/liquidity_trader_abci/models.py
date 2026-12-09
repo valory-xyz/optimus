@@ -34,7 +34,10 @@ from eth_account import Account
 
 from packages.valory.connections.x402.clients.mech import mech_requests
 from packages.valory.connections.x402.clients.mech_standard import (
+    FACILITATOR_MECHS,
     MechStandardRouteUnavailableError,
+    TOOL_COINGECKO,
+    default_limit,
     mech_standard_requests,
 )
 from packages.valory.connections.x402.clients.requests import x402_requests
@@ -502,7 +505,6 @@ class Coingecko(Model, TypeCheckMixin):
         if not safe_address:
             raise ValueError(f"no Safe address configured for chain {chain!r}")
         if standard:
-            payment_type = self.mech_facilitator_payment_types.get(chain)
             self._mech_standard_session = mech_standard_requests(
                 signer,
                 safe_address=safe_address,
@@ -511,11 +513,7 @@ class Coingecko(Model, TypeCheckMixin):
                 facilitator_base_url=self.mech_facilitator_base_url,
                 delivery_rate_limit=self.mech_delivery_rate_limit,
                 mech_address=self.mech_facilitator_mech_addresses.get(chain),
-                payment_type=(
-                    bytes.fromhex(payment_type.removeprefix("0x"))
-                    if payment_type
-                    else None
-                ),
+                payment_type=self._payment_type(chain),
                 total_deadline_secs=self.mech_request_timeout,
             )
             return self._mech_standard_session
@@ -525,10 +523,51 @@ class Coingecko(Model, TypeCheckMixin):
             chain=chain,
             api="coingecko",
             facilitator_base_url=self.mech_facilitator_base_url,
-            max_delivery_rate=self.mech_max_delivery_rate,
+            max_delivery_rate=self._facilitator_route_rate_cap(chain),
             total_deadline_secs=self.mech_request_timeout,
         )
         return self._mech_session
+
+    def _payment_type(self, chain: str) -> Optional[bytes]:
+        """The configured payment type of the facilitator mech on ``chain``.
+
+        :param chain: the lower-case chain name.
+        :return: the 32-byte payment type, or None when not configured.
+        """
+        configured = self.mech_facilitator_payment_types.get(chain)
+        if not configured:
+            return None
+        return bytes.fromhex(configured.removeprefix("0x"))
+
+    def _standard_route_rate(self, chain: str) -> int:
+        """The price one standard-route call signs on ``chain``, in base units.
+
+        :param chain: the lower-case chain name, one of ``FACILITATOR_MECHS``.
+        :return: the signed price.
+        """
+        if self.mech_delivery_rate_limit is not None:
+            return self.mech_delivery_rate_limit
+        payment_type = (
+            self._payment_type(chain) or FACILITATOR_MECHS[chain].payment_type
+        )
+        return default_limit(TOOL_COINGECKO, payment_type)
+
+    def _facilitator_route_rate_cap(self, chain: str) -> Optional[int]:
+        """The most one /mech/coingecko call may be charged, in base units.
+
+        A paused standard route leaves this one standing in for it, and the
+        stand-in is held to the price that route signs, so the detour costs
+        no more than the route it replaces. By then the chain has a known
+        facilitator mech, since only a refusal from that route pauses it.
+
+        :param chain: the lower-case chain name.
+        :return: the cap, or None when none applies.
+        """
+        caps = [self.mech_max_delivery_rate]
+        if self._standard_route_paused_until > 0.0:
+            caps.append(self._standard_route_rate(chain))
+        bounded = [cap for cap in caps if cap is not None]
+        return min(bounded) if bounded else None
 
     def _standard_route_in_use(self) -> bool:
         """Whether the next mech call goes by the standard route.

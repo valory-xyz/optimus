@@ -26,7 +26,7 @@ import tempfile
 import time as time_module
 from datetime import datetime
 from time import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qsl, urlsplit
 
@@ -35,6 +35,7 @@ import requests
 from eth_account import Account
 
 from packages.valory.connections.x402.clients.mech_standard import (
+    FACILITATOR_MECHS,
     MechStandardRouteUnavailableError,
     PAYMENT_TYPE_USDC,
 )
@@ -442,26 +443,50 @@ class TestSharedStateCircuitBreakers:
 
 _STD_SAFE = "0x" + "11" * 20
 _STD_KEY = "0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318"
+_OPTIMISM = FACILITATOR_MECHS["optimism"]
 
 
 class _StandardFacilitator:
     """Answers the standard mech route; records every posted form.
 
     :param result: the delivered result, or ``None`` for a client-fault failure.
+    :param served: whether the standard route is served at all.
+    :param quoted_rate: what the /mech/coingecko route quotes per call, in
+        base units; ``None`` leaves that route unanswered.
     """
 
-    def __init__(self, result: Any, served: bool = True) -> None:
+    def __init__(
+        self,
+        result: Any,
+        served: bool = True,
+        quoted_rate: Optional[int] = None,
+    ) -> None:
         self.result = result
         self.served = served
+        self.quoted_rate = quoted_rate
         self.forms: List[Dict[str, str]] = []
 
     def send(self, request: requests.PreparedRequest) -> requests.Response:
         parts = urlsplit(str(request.url))
         response = requests.Response()
         response.status_code = 200
-        if not self.served:
+        payload: Dict[str, Any]
+        if "/requester/" in parts.path:
+            payload = {
+                "chain_id": _OPTIMISM.chain_id,
+                "marketplace_address": _OPTIMISM.marketplace_address,
+                "mech_address": _OPTIMISM.mech_address,
+                "payment_type": "0x" + _OPTIMISM.payment_type.hex(),
+                "delivery_rates": {"coingecko": self.quoted_rate},
+                "next_nonce": 0,
+                "on_chain_nonce": 0,
+                "balance": 10**9,
+                "available": 10**9,
+                "max_ttl_secs": 600,
+            }
+        elif not self.served:
             response.status_code = 404
-            payload: Dict[str, Any] = {"error": "not_found", "detail": "no route"}
+            payload = {"error": "not_found", "detail": "no route"}
         elif parts.path.endswith("/send_signed_requests"):
             body = request.body
             text = body.decode() if isinstance(body, bytes) else str(body)
@@ -910,6 +935,51 @@ class TestCoingecko:
             return_value=1000.0 + STANDARD_ROUTE_RETRY_SECS,
         ):
             assert cg._standard_route_in_use() is True
+
+    def test_the_stand_in_route_is_held_to_the_standard_price(self) -> None:
+        """The stand-in after a 404 signs no more than the standard route.
+
+        A quote above the price the standard route signs is refused, so the
+        detour cannot cost more than the route it replaces, whatever the
+        wider /mech/coingecko cap allows.
+        """
+        cg = self._standard_coingecko(mech_max_delivery_rate=100000)
+        fake = _StandardFacilitator(None, served=False, quoted_rate=6000)
+        signer = Account.from_key(_STD_KEY)
+
+        with fake.serving():
+            success, data = cg.request("/api/v3/simple/price", {}, signer)
+            cap = cg.paid_session(signer).adapters["https://"].max_delivery_rate
+
+        assert cap == 2000
+        assert success is False
+        assert "6000 exceeds cap 2000" in data["exception"]
+
+    def test_the_stand_in_route_is_held_to_the_configured_limit(self) -> None:
+        """A configured limit is the price signed, so it bounds the stand-in."""
+        cg = self._standard_coingecko(
+            mech_max_delivery_rate=100000, mech_delivery_rate_limit=3000
+        )
+        fake = _StandardFacilitator(None, served=False, quoted_rate=6000)
+        signer = Account.from_key(_STD_KEY)
+
+        with fake.serving():
+            success, data = cg.request("/api/v3/simple/price", {}, signer)
+            cap = cg.paid_session(signer).adapters["https://"].max_delivery_rate
+
+        assert cap == 3000
+        assert success is False
+        assert "6000 exceeds cap 3000" in data["exception"]
+
+    def test_the_configured_cap_stands_with_the_standard_route_off(self) -> None:
+        """With the standard route off, /mech/coingecko keeps its own cap."""
+        cg = self._standard_coingecko(
+            mech_standard_route=False, mech_max_delivery_rate=100000
+        )
+
+        session = cg.paid_session(Account.from_key(_STD_KEY))
+
+        assert session.adapters["https://"].max_delivery_rate == 100000
 
     def test_a_404_with_the_standard_route_off_is_not_retried(self) -> None:
         """Only a refusal of the standard route switches routes."""

@@ -309,7 +309,7 @@ models:
       store_path: data
       assets_info_filename: assets.json
       pool_info_filename: current_pool.json
-      safe_api_url: https://rpc-gate.autonolas.tech/safe/tx-service
+      safe_api_url: https://proxy.autonolas.tech/safe/tx-service
       safe_api_chain_slugs: '{"optimism":"oeth","base":"base"}'
       safe_api_timeout: 30
       mode_explorer_api_base_url: https://explorer-mode-mainnet-0.t.conduit.xyz

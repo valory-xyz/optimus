@@ -392,7 +392,7 @@ models:
       reconcile_log_lookback_blocks: 302400
       reconcile_log_min_window_blocks: 500
       balancer_queries_contract_addresses: '{"optimism":"0xE39B5e3B6D74016b2F6A9673D7d7493B6DF549d5","mode":"0x36caC20dd805d128c1a6Dd16eeA845C574b5A17C","base":"0xE39B5e3B6D74016b2F6A9673D7d7493B6DF549d5"}'
-      safe_api_url: https://rpc-gate.autonolas.tech/safe/tx-service
+      safe_api_url: https://proxy.autonolas.tech/safe/tx-service
       safe_api_chain_slugs: '{"optimism":"oeth","base":"base"}'
       safe_api_timeout: 30
       mode_explorer_api_base_url: https://explorer-mode-mainnet-0.t.conduit.xyz

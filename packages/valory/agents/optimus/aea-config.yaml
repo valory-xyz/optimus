@@ -392,6 +392,6 @@ models:
       lifi_quote_to_amount_url: ${str:https://li.quest/v1/quote/toAmount}
       tls_verify: ${TLS_VERIFY:bool:true}
       mode_conduit_explorer_url: ${MODE_CONDUIT_EXPLORER_URL:str:https://explorer-mode-mainnet-0.t.conduit.xyz/api/v2}
-      safe_api_url: ${SAFE_API_URL:str:https://rpc-gate.autonolas.tech/safe/tx-service}
+      safe_api_url: ${SAFE_API_URL:str:https://proxy.autonolas.tech/safe/tx-service}
       safe_api_chain_slugs: ${SAFE_API_CHAIN_SLUGS:str:{"optimism":"oeth","base":"base"}}
       mode_native_explorer_url: ${MODE_NATIVE_EXPLORER_URL:str:https://explorer.mode.network/api}

@@ -174,7 +174,7 @@ skills:
 - valory/registration_abci:0.1.0:bafybeif4n2esdjvquomdkwktv7eolepskpo5jlqrfda2abxjqzy2ljsxzi
 - valory/reset_pause_abci:0.1.0:bafybeifrnmlscfiki7wojs6zasppefupd2wkjyq6orhdllfppjud7isrxi
 - valory/termination_abci:0.1.0:bafybeihkzdgk6bj6hsq7cc3i22e2bsmf2dthxu7nhw75s3rm5einhdhyfa
-- valory/liquidity_trader_abci:0.1.0:bafybeiesdgsyj4brvdzvggcewghsbnac7xe67cmqlxe24j4f5xe4a726by
+- valory/liquidity_trader_abci:0.1.0:bafybeieddhi7w6fjv3mjjr2gactjylzpnd62o6m3udxucqqa67haghpfta
 - valory/transaction_settlement_abci:0.1.0:bafybeif3h5tz3kivvqfchb3xdfpnxwcr5zto5h62ffjr5hrrhpap7y75qi
 - valory/funds_manager:0.1.0:bafybeiakhryfscssc474efrnpqevn7icn22f72jok65gkwxsercik4pthu
 behaviours:
@@ -392,7 +392,7 @@ models:
       reconcile_log_lookback_blocks: 302400
       reconcile_log_min_window_blocks: 500
       balancer_queries_contract_addresses: '{"optimism":"0xE39B5e3B6D74016b2F6A9673D7d7493B6DF549d5","mode":"0x36caC20dd805d128c1a6Dd16eeA845C574b5A17C","base":"0xE39B5e3B6D74016b2F6A9673D7d7493B6DF549d5"}'
-      safe_api_url: https://rpc-gate.autonolas.tech/safe/tx-service
+      safe_api_url: https://proxy.autonolas.tech/safe/tx-service
       safe_api_chain_slugs: '{"optimism":"oeth","base":"base"}'
       safe_api_timeout: 30
       mode_explorer_api_base_url: https://explorer-mode-mainnet-0.t.conduit.xyz

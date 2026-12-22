@@ -59,8 +59,8 @@ skills:
 - valory/abstract_abci:0.1.0:bafybeie5et43th2nta76cd3kpm3fmurd7oyzk3qxim76octvt56m6r2poi
 - valory/abstract_round_abci:0.1.0:bafybeidvedqepygcbmztrglxlxq2tpbfwnnwjpzenjhx6zrrxbu6nloxe4
 - valory/funds_manager:0.1.0:bafybeiasdfsha42upx67oxrfkkczcsbuezypqgwicexfzhpgf3f4nqwkta
-- valory/liquidity_trader_abci:0.1.0:bafybeiavr33dxxfkn4axvhyucg5ekz4g4wxy3lwb4rkpcw6mxrq6gke2va
-- valory/optimus_abci:0.1.0:bafybeif5vttmtbzo6vmhloe6klam62mxgtzyynrknnjoqazrsicuoyd3ae
+- valory/liquidity_trader_abci:0.1.0:bafybeify3y5vkw3t44p77vhnk6m2ffy5r522jlw5jjvnxoqtkvr47djovm
+- valory/optimus_abci:0.1.0:bafybeibk3myg3wjmarbonaqszkmje7ef64yqubtzzoe6bukamym4g2dlvq
 - valory/registration_abci:0.1.0:bafybeighv2nsflckd2yn5vbi7r2jquv3przolw6ghqkpklbgby3gtmgohm
 - valory/reset_pause_abci:0.1.0:bafybeiabponbevtbzdwppwf2trf6fve7ru2qyrbfxzjo3y5gipo4ylpxiq
 - valory/termination_abci:0.1.0:bafybeifqg3ourob3lyx7j3okqbsb5mi6lgqx2jyygfbgevlggpi2itd5vm
@@ -378,6 +378,6 @@ models:
       lifi_quote_to_amount_url: ${str:https://li.quest/v1/quote/toAmount}
       tls_verify: ${TLS_VERIFY:bool:true}
       mode_conduit_explorer_url: ${MODE_CONDUIT_EXPLORER_URL:str:https://explorer-mode-mainnet-0.t.conduit.xyz/api/v2}
-      safe_api_url: ${SAFE_API_URL:str:https://rpc-gate.autonolas.tech/safe/tx-service}
+      safe_api_url: ${SAFE_API_URL:str:https://proxy.autonolas.tech/safe/tx-service}
       safe_api_chain_slugs: ${SAFE_API_CHAIN_SLUGS:str:{"optimism":"oeth","base":"base"}}
       mode_native_explorer_url: ${MODE_NATIVE_EXPLORER_URL:str:https://explorer.mode.network/api}

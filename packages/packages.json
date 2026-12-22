@@ -26,12 +26,12 @@
         "contract/valory/aero_cl_gauge_factory/0.1.0": "bafybeigvxkn25jzsv6raalgr4ahcxpbw6m2ot3teygcatgcn6nzmsxooqm",
         "contract/valory/balancer_queries/0.1.0": "bafybeib26uawfvsoahqs7uuw7hzefpghzqkd5znigfz4r5tjfyeiqj2owi",
         "contract/valory/mech_activity/0.1.0": "bafybeigltglfnavjyfrkdw3ynca6tiey5nl5hysbe7iu37rfb7kqnlmvr4",
-        "skill/valory/liquidity_trader_abci/0.1.0": "bafybeiavr33dxxfkn4axvhyucg5ekz4g4wxy3lwb4rkpcw6mxrq6gke2va",
-        "skill/valory/optimus_abci/0.1.0": "bafybeif5vttmtbzo6vmhloe6klam62mxgtzyynrknnjoqazrsicuoyd3ae",
-        "agent/valory/optimus/0.1.0": "bafybeih6pmxcdbk3zue4ybohdanp3vrzqvxz7wtpl22f4woxv3p4vv5f5q",
-        "agent/valory/basius/0.1.0": "bafybeia2ciunypawshyoicsvt2nxfzmqiykkcrak6h3xc7mmicyuyy7gay",
-        "service/valory/optimus/0.1.0": "bafybeiekdjar5wswpcpfaxjshcxbgudajk5sexzqbijercfgvc4davx6eq",
-        "service/valory/basius/0.1.0": "bafybeia35rirdas52i6b3egwbhxg6u3ecyjwrgvyj2hrspiwbu3dm7zcfa"
+        "skill/valory/liquidity_trader_abci/0.1.0": "bafybeify3y5vkw3t44p77vhnk6m2ffy5r522jlw5jjvnxoqtkvr47djovm",
+        "skill/valory/optimus_abci/0.1.0": "bafybeibk3myg3wjmarbonaqszkmje7ef64yqubtzzoe6bukamym4g2dlvq",
+        "agent/valory/optimus/0.1.0": "bafybeia2m2c5twzcggeyigle7n2zovl75m3z336q626h47avnn3gqcs5le",
+        "agent/valory/basius/0.1.0": "bafybeihblpiv6l33fh2gjndz32nyjf4bqz2teangculyr5aa5ybrmp4udm",
+        "service/valory/optimus/0.1.0": "bafybeiccwnkvhzvfqa2u7z3nct7u2fzmxp5hdboyupjsq4jye33td426gi",
+        "service/valory/basius/0.1.0": "bafybeidsohsc2jrcbwldbsjuqvfyb6swlt43l6sui7aoruwdknl4hja42q"
     },
     "third_party": {
         "protocol/open_aea/signing/1.0.0": "bafybeifsjmldwyki3beqyvdt5lzenrg6wyrqaar5plc5rpnvtc4zlentye",

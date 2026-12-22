@@ -23,6 +23,7 @@ import json
 import logging
 import math
 import random
+import re
 import time
 import types
 from abc import ABC
@@ -33,7 +34,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Literal, Optional, Tuple, cast
 
 from aea.protocols.base import Message
-from eth_utils import to_checksum_address
+from eth_abi import decode
+from eth_utils import keccak, to_checksum_address, to_hex
 
 from packages.valory.connections.kv_store.connection import (
     PUBLIC_ID as KV_STORE_CONNECTION_PUBLIC_ID,
@@ -64,6 +66,7 @@ from packages.valory.skills.liquidity_trader_abci.pools.uniswap import (
 )
 from packages.valory.skills.liquidity_trader_abci.pools.velodrome import (
     VelodromePoolBehaviour,
+    is_aero_position,
 )
 from packages.valory.skills.liquidity_trader_abci.states.base import (
     StakingState,
@@ -156,6 +159,14 @@ def initial_value_ts_kv_key(chain: str) -> str:
     return f"last_initial_value_calculated_timestamp_{chain}"
 
 
+def round_down_swap_amount(amount: int, decimals: int) -> int:
+    """Round a swap amount down to what LiFi is sent for a token of these decimals."""
+    if decimals == ERC20_DECIMALS:
+        factor = SWAP_AMOUNT_ROUND_FACTOR_18_DECIMALS
+        return (amount // factor) * factor
+    return amount
+
+
 RATE_LIMIT_BACKOFF_JITTER_SECONDS = 2
 HTTP_OK = [200, 201]
 UTF8 = "utf-8"
@@ -166,6 +177,8 @@ MAX_STEP_COST_RATIO = 0.5
 WaitableConditionType = Generator[None, None, Any]
 HTTP_NOT_FOUND = [400, 404]
 ERC20_DECIMALS = 18
+# 18-decimal swap amounts go to LiFi rounded down to a multiple of this.
+SWAP_AMOUNT_ROUND_FACTOR_18_DECIMALS = 1000
 PORTFOLIO_UPDATE_INTERVAL = 3600 * 1  # 2hr
 METRICS_UPDATE_INTERVAL = 21600  # 6hr
 # Initial available amount for ETH (0.005 ETH)
@@ -189,6 +202,28 @@ OLAS_ADDRESSES = {
 # Airdrop reward tracking constants
 AIRDROP_REWARDS_KEY_PREFIX = "airdrop_rewards_"
 AIRDROP_TOTAL_KEY = "total_airdrop_rewards"
+
+
+# Aero's position manager appends tickLower and tickUpper to IncreaseLiquidity;
+# both layouts start with (liquidity, amount0, amount1).
+INCREASE_LIQUIDITY_DATA_TYPES = {
+    to_hex(keccak(text="IncreaseLiquidity(uint256,uint128,uint256,uint256)"))[2:]: [
+        "uint128",
+        "uint256",
+        "uint256",
+    ],
+    to_hex(
+        keccak(text="IncreaseLiquidity(uint256,uint128,uint256,uint256,int24,int24)")
+    )[2:]: ["uint128", "uint256", "uint256", "int24", "int24"],
+}
+
+
+def _increase_liquidity_data_types(log: Dict[str, Any]) -> Optional[List[str]]:
+    """Return the data layout of an IncreaseLiquidity log, or None for any other log."""
+    topics = log.get("topics", [])
+    if not topics:
+        return None
+    return INCREASE_LIQUIDITY_DATA_TYPES.get(topics[0][2:])
 
 
 def _noop_rate_limit_callback() -> None:
@@ -321,19 +356,17 @@ WHITELISTED_ASSETS = {
     "optimism": {
         # Optimism tokens - stablecoins
         "0x0b2c639c533813f4aa9d7837caf62653d097ff85": "USDC",
-        "0x2218a117083f5b482b0bb821d27056ba9c04b1d3": "sDAI",
-        "0x01bff41798a0bcf287b996046ca68b395dbc1071": "USDT0",
-        "0x7f5c764cbc14f9669b88837ca1490cca17c31607": "USDC.e",
         "0x94b008aa00579c1307b0ef2c499ad98a8ce58e58": "USDT",
+        "0x01bff41798a0bcf287b996046ca68b395dbc1071": "USDT0",
+        "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1": "DAI",
+        "0x4f13a96ec5c4cf34e442b46bbd98a0791f20edc3": "USDS",
     },
     "base": {
         # Base tokens - stablecoins
         "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "USDC",
-        "0x03569cc076654f82679c4ba2124d64774781b01d": "BOLD",
-        "0x526728dbc96689597f85ae4cd716d4f7fccbae9d": "msUSD",
-        "0xe5020a6d073a794b6e7f05678707de47986fb0b6": "frxUSD",
-        "0xcfa3ef56d303ae4faaba0592388f19d7c3399fb4": "eUSD",
-        "0xeb466342c4d449bc9f53a865d5cb90586f405215": "axlUSDC",
+        "0xfde4c96c8593536e31f229ea8f37b2ada2699bb2": "USDT",
+        "0x50c5725949a6f0c72e6c4a641f24049a917db0cb": "DAI",
+        "0x820c137fa70c8691f0e44dc420a5e53c168921dc": "USDS",
     },
 }
 
@@ -344,10 +377,21 @@ WHITELISTED_ASSETS = {
 # withdraw sweep-to-USDC fallback, and (c) priceable via COIN_ID_MAPPING. Drop
 # an entry here once on-chain balances for it have reached zero.
 LEGACY_HELD_ASSETS: Dict[str, Dict[str, str]] = {
-    # oUSDT was removed from the Optimism investable whitelist, but existing
-    # optimus agents may still hold it.
+    # Not investable on Optimism.
     "optimism": {
         "0x1217bfe6c773eec6cc4a38b5dc45b92292b6e189": "oUSDT",
+        "0x2218a117083f5b482b0bb821d27056ba9c04b1d3": "sDAI",
+        "0x7f5c764cbc14f9669b88837ca1490cca17c31607": "USDC.e",
+        "0x03569cc076654f82679c4ba2124d64774781b01d": "BOLD",
+    },
+    # Removed from the Base investable whitelist, but existing basius agents may
+    # still hold them.
+    "base": {
+        "0x526728dbc96689597f85ae4cd716d4f7fccbae9d": "msUSD",
+        "0xe5020a6d073a794b6e7f05678707de47986fb0b6": "frxUSD",
+        "0xcfa3ef56d303ae4faaba0592388f19d7c3399fb4": "eUSD",
+        "0xeb466342c4d449bc9f53a865d5cb90586f405215": "axlUSDC",
+        "0x03569cc076654f82679c4ba2124d64774781b01d": "BOLD",
     },
 }
 
@@ -392,9 +436,10 @@ COIN_ID_MAPPING = {
         "dola": "dola-usd",
         "lusd": "liquity-usd",
         "dai": "makerdao-optimism-bridged-dai-optimism",
-        "bold": "liquity-bold",
+        "bold": "liquity-bold-2",
         "frax": "frax",
         "sdai": "savings-dai",
+        "usds": "usds",
         "usd+": "overnight-fi-usd-optimism",
         "ousdt": "openusdt",
         "usdglo": "glo-dollar",
@@ -416,6 +461,8 @@ COIN_ID_MAPPING = {
         "usr": "resolv-usr",
         "usdz": "anzen-usdz",
         "bold": "liquity-bold-2",
+        "dai": "l2-standard-bridged-dai-base",
+        "usds": "usds",
     },
 }
 
@@ -429,10 +476,12 @@ REWARD_TOKEN_ADDRESSES = {
     "optimism": {
         "0xFC2E6e6BCbd49ccf3A5f029c79984372DcBFE527": "OLAS",  # OLAS on Optimism
         "0x9560e827aF36c94D2Ac33a39bCE1Fe78631088Db": "VELO",  # VELO on Optimism
+        "0xbdEaeA5205d16f34Cb40038052d91235D87B4C54": "xAERO",  # Aero emissions on Optimism
     },
     "base": {
         "0x54330d28ca3357F294334BDC454a032e7f353416": "OLAS",  # OLAS on Base
-        "0x940181a94A35A4569E4529A3CDfB74e38FD98631": "AERO",  # AERO on Base
+        "0x940181a94A35A4569E4529A3CDfB74e38FD98631": "AERO",  # legacy Aerodrome AERO
+        "0x3f5bF3EdAc59d650D8fDf9657a71F2f904A3a4Ee": "AERO",  # Aero emissions on Base
     },
 }
 
@@ -746,7 +795,8 @@ class LiquidityTraderBaseBehaviour(
         via ``_invalidate_caches_after_tx``. On a cache miss, hits
         SafeApi, persists the result, then returns it. On API failure
         with no usable cache, falls back to the persisted cached
-        payload if there is one. The on-chain backstop in
+        payload if there is one, with each amount refreshed on-chain
+        where the read succeeds. The on-chain backstop in
         ``_supplement_with_onchain_whitelisted_balances`` runs
         unconditionally after this stage as a supplement: it covers
         whitelisted tokens that SafeApi may omit even on a successful
@@ -788,6 +838,7 @@ class LiquidityTraderBaseBehaviour(
                 cache_age = SAFE_BALANCES_CACHE_TTL_SECONDS
 
         cached_payload = cached_blob.get(balances_key)
+        served_stale = False
         use_cache = (
             cache_age is not None
             and 0 <= cache_age < SAFE_BALANCES_CACHE_TTL_SECONDS
@@ -843,6 +894,7 @@ class LiquidityTraderBaseBehaviour(
                             "SafeApi failed, using stale cached balances"
                         )
                         all_balances = json.loads(cached_payload)
+                        served_stale = True
                     except (json.JSONDecodeError, TypeError):
                         all_balances = []
                 else:
@@ -905,6 +957,11 @@ class LiquidityTraderBaseBehaviour(
                         }
                     )
 
+        if served_stale:
+            yield from self._refresh_stale_balances_onchain(
+                chain, safe_address, balances
+            )
+
         # On-chain backstop for held ERC20s and native ETH. Catches the case
         # where SafeApi is unavailable (e.g. monthly quota exceeded) or returns
         # an incomplete trusted-token list. Covers every entry in
@@ -915,10 +972,17 @@ class LiquidityTraderBaseBehaviour(
             chain, safe_address, balances
         )
 
-        # Add separate reward token balance fetch
+        # Add separate reward token balance fetch. A reward token SafeApi
+        # already listed keeps its SafeApi entry, which carries the fiat fields.
         reward_balances = yield from self._fetch_reward_balances(chain)
-        if reward_balances:
-            balances.extend(reward_balances)
+        already_have = {
+            (b.get("address") or "").lower() for b in balances if b.get("address")
+        }
+        balances.extend(
+            reward
+            for reward in reward_balances
+            if (reward.get("address") or "").lower() not in already_have
+        )
 
         self.context.logger.info(
             f"Retrieved {len(balances)} token balances from SafeApi"
@@ -1515,6 +1579,29 @@ class LiquidityTraderBaseBehaviour(
                 f"Failed to update agent performance timestamp: {str(e)}"
             )
 
+    def get_block(
+        self,
+        block_number: Optional[str] = None,
+        **kwargs: Any,
+    ) -> Generator[None, None, Optional[Dict]]:
+        """Get block data from the ledger API."""
+        block_identifier = block_number if block_number is not None else "latest"
+
+        ledger_api_response = yield from self.get_ledger_api_response(
+            performative=LedgerApiMessage.Performative.GET_STATE,  # type: ignore
+            ledger_callable="get_block",
+            block_identifier=block_identifier,
+            **kwargs,
+        )
+        if ledger_api_response.performative != LedgerApiMessage.Performative.STATE:
+            self.context.logger.error(
+                f"Failed to fetch block {block_identifier}: {ledger_api_response}"
+            )
+            return None
+
+        block = ledger_api_response.state.body
+        return block
+
     def _get_native_balance(
         self, chain: str, account: str
     ) -> Generator[None, None, Optional[int]]:
@@ -1551,23 +1638,19 @@ class LiquidityTraderBaseBehaviour(
         return balance
 
     def _calculate_min_num_of_safe_tx_required(
-        self, chain: str
+        self,
+        chain: str,
+        last_ts_checkpoint: Optional[int],
+        liveness_period: Optional[int],
     ) -> Generator[None, None, Optional[int]]:
         """Calculates the minimun number of tx to hit to unlock the staking rewards"""
         liveness_ratio = yield from self._get_liveness_ratio(chain)
-        liveness_period = yield from self._get_liveness_period(chain)
-        if not liveness_ratio or not liveness_period:
+        if not liveness_ratio or not liveness_period or last_ts_checkpoint is None:
             return None
 
         current_timestamp = int(
             self.round_sequence.last_round_transition_timestamp.timestamp()
         )
-
-        last_ts_checkpoint = yield from self._get_ts_checkpoint(
-            chain=self.params.staking_chain  # type: ignore[arg-type]
-        )
-        if last_ts_checkpoint is None:
-            return None
 
         min_num_of_safe_tx_required = (
             math.ceil(
@@ -1603,6 +1686,20 @@ class LiquidityTraderBaseBehaviour(
             chain_id=chain,
         )
         return ts_checkpoint
+
+    def _get_available_rewards(
+        self, chain: str
+    ) -> Generator[None, None, Optional[int]]:
+        """Get the staking contract's available rewards."""
+        available_rewards = yield from self.contract_interact(
+            performative=ContractApiMessage.Performative.GET_RAW_TRANSACTION,
+            contract_address=self.params.staking_token_contract_address,
+            contract_public_id=StakingTokenContract.contract_id,
+            contract_callable="available_rewards",
+            data_key="data",
+            chain_id=chain,
+        )
+        return available_rewards
 
     def _get_liveness_ratio(self, chain: str) -> Generator[None, None, Optional[int]]:
         liveness_ratio = yield from self.contract_interact(
@@ -1888,10 +1985,30 @@ class LiquidityTraderBaseBehaviour(
         self.service_staking_state = StakingState(service_staking_state)
         return
 
+    def _is_xaero(self, token_address: Optional[str], chain: str) -> bool:
+        """Return whether the token is xAERO, which is held and never swapped."""
+        if chain == Chain.BASE.value or not token_address:
+            return False
+        xaero_address = self.params.aero_reward_token_contract_addresses.get(chain)
+        return bool(xaero_address) and token_address.lower() == xaero_address.lower()
+
+    def _fetch_aero_price(self) -> Generator[None, None, Optional[float]]:
+        """Fetch the price of Aero's AERO on Base."""
+        aero_address = self.params.aero_reward_token_contract_addresses.get(
+            Chain.BASE.value
+        )
+        if not aero_address:
+            return None
+        return (yield from self._fetch_token_price(aero_address, Chain.BASE.value))
+
     def _fetch_token_price(
         self, token_address: str, chain: str
     ) -> Generator[None, None, Optional[float]]:
         """Fetch the price for a specific token, with in-memory caching."""
+        if self._is_xaero(token_address, chain):
+            # xAERO has no CoinGecko listing; it redeems 1:1 for Base AERO.
+            return (yield from self._fetch_aero_price())
+
         timestamp = int(self._get_current_timestamp())
         date_str = datetime.utcfromtimestamp(timestamp).strftime("%d-%m-%Y")
 
@@ -2295,6 +2412,35 @@ class LiquidityTraderBaseBehaviour(
             kv_store_message, kv_store_dialogue  # type: ignore
         )
         return response.performative == KvStoreMessage.Performative.SUCCESS
+
+    def _get_cached_cl_pool_data(
+        self, chain: str
+    ) -> Generator[None, None, Optional[Dict[str, Any]]]:
+        """Retrieve cached CL pool data from KV store."""
+        kv_key = f"velodrome_cl_pool_{chain}"
+
+        db_data = yield from self._read_kv(keys=(kv_key,))
+
+        if db_data and db_data.get(kv_key):
+            try:
+                cached_data = json.loads(db_data[kv_key])
+
+                # Check if cache was invalidated
+                if cached_data.get("invalidated"):
+                    self.context.logger.info(
+                        f"Cache for chain {chain} was invalidated, treating as no cache"
+                    )
+                    return None
+
+                self.context.logger.info(
+                    f"Retrieved cached CL pool data for chain {chain}: pool={cached_data.get('pool_address')}"
+                )
+                return cached_data
+            except (json.JSONDecodeError, TypeError) as e:
+                self.context.logger.error(f"Error parsing cached CL pool data: {e}")
+                return None
+
+        return None
 
     def _invalidate_cl_pool_cache(self, chain: str) -> Generator[None, None, bool]:
         """Invalidate (delete) the cached CL pool data for a chain.
@@ -2830,8 +2976,10 @@ class LiquidityTraderBaseBehaviour(
     def query_service_rewards(
         self, chain: str
     ) -> Generator[None, None, Optional[Dict]]:
-        """Query subgraph for service rewards using service query"""
+        """Return service data; {} if absent, None if no answer."""
         endpoint = self.params.staking_subgraph_endpoints.get(chain)
+        # Gateway URLs embed an API key; keep it out of the logs.
+        logged_endpoint = re.sub(r"/api/[^/]+/", "/api/<redacted>/", str(endpoint))
         service_id = self.params.on_chain_service_id
 
         query = {"query": f"""
@@ -2863,6 +3011,13 @@ class LiquidityTraderBaseBehaviour(
             except (json.JSONDecodeError, TypeError, ValueError) as e:
                 self.context.logger.error(f"Failed to parse subgraph response: {e}")
                 return None
+            # The Graph gateway reports auth and indexer errors as 200 + errors.
+            errors = data.get("errors")
+            if errors:
+                self.context.logger.error(
+                    f"Subgraph at {logged_endpoint} returned errors: {errors}"
+                )
+                return None
             service_data = (data.get("data") or {}).get("service")
             if service_data:
                 self.context.logger.info(
@@ -2871,14 +3026,27 @@ class LiquidityTraderBaseBehaviour(
                 return service_data
             else:
                 self.context.logger.warning(
-                    f"No service data found for service ID {service_id}"
+                    f"No service data found for service ID {service_id} "
+                    f"at {logged_endpoint}"
                 )
-                return None
+                return {}
 
         self.context.logger.error(
-            f"Failed to query subgraph: {response.status_code} - {response.body}"  # type: ignore[str-bytes-safe]
+            f"Failed to query subgraph at {logged_endpoint}: "
+            f"{response.status_code} - {response.body}"  # type: ignore[str-bytes-safe]
         )
         return None
+
+    def _stamp_reward_update(self, chain: str) -> Generator[None, None, None]:
+        """Record the reward update time, so the next query waits for the interval."""
+        update_key = f"{REWARD_UPDATE_KEY_PREFIX}{chain}"
+        stamped = yield from self._write_kv(
+            {update_key: str(int(self._get_current_timestamp()))}
+        )
+        if not stamped:
+            self.context.logger.error(
+                f"KV write failed recording the reward update time for {chain}"
+            )
 
     def update_accumulated_rewards_for_chain(
         self, chain: str
@@ -2895,8 +3063,19 @@ class LiquidityTraderBaseBehaviour(
         # Query service data directly using simple GraphQL query
         service_data = yield from self.query_service_rewards(chain)
 
+        if service_data is None:
+            self.context.logger.info(
+                f"No answer from the subgraph for {chain}; retrying next period"
+            )
+            return
+
+        # Stamp empty answers too, or an unindexed service is re-queried every period.
         if not service_data:
-            self.context.logger.info(f"No service data found for {chain}")
+            yield from self._stamp_reward_update(chain)
+            self.context.logger.info(
+                f"No service data found for {chain}; next query in "
+                f"{REWARD_UPDATE_INTERVAL // 3600}h"
+            )
             return
 
         # Get olasRewardsEarned directly from service data
@@ -2915,7 +3094,12 @@ class LiquidityTraderBaseBehaviour(
             rewards_key = f"accumulated_rewards_{chain}_{olas_address.lower()}"
 
             # Store the total rewards directly (not incremental)
-            yield from self._write_kv({rewards_key: str(total_rewards)})
+            stored = yield from self._write_kv({rewards_key: str(total_rewards)})
+            if not stored:
+                self.context.logger.error(
+                    f"KV write failed storing accumulated rewards for {chain}"
+                )
+                return
 
             self.context.logger.info(
                 f"Updated rewards for {chain}: Total accumulated: {total_rewards} OLAS "
@@ -2923,10 +3107,7 @@ class LiquidityTraderBaseBehaviour(
                 f"Timestamp: {service_data.get('blockTimestamp', 'N/A')})"
             )
 
-        # Mark as updated
-        update_key = f"{REWARD_UPDATE_KEY_PREFIX}{chain}"
-        yield from self._write_kv({update_key: str(int(self._get_current_timestamp()))})
-
+        yield from self._stamp_reward_update(chain)
         self.context.logger.info(f"Completed reward update for {chain}")
 
     def get_accumulated_rewards_for_token(
@@ -3041,6 +3222,9 @@ class LiquidityTraderBaseBehaviour(
             "is_cl_pool": is_cl_pool,
         }
 
+        if position.get("protocol"):
+            exit_pool_action["protocol"] = position["protocol"]
+
         # Add assets if provided
         if tokens:
             exit_pool_action["assets"] = [token.get("token") for token in tokens]
@@ -3116,6 +3300,10 @@ class LiquidityTraderBaseBehaviour(
                 self.context.logger.info(
                     "Skipping OLAS - do not swap OLAS during withdrawal (by address)"
                 )
+                return None
+
+            if self._is_xaero(from_token_address, chain):
+                self.context.logger.info("Skipping xAERO during withdrawal")
                 return None
 
             swap_action = {
@@ -3280,11 +3468,66 @@ class LiquidityTraderBaseBehaviour(
 
     def _has_staking_metadata(self, position: Dict[str, Any]) -> bool:
         """Check if position has staking metadata."""
+        if is_aero_position(position):
+            # Aero positions store their gauge whether or not they are staked.
+            return bool(position.get("staked"))
         return bool(
             position.get("gauge_address")
             or position.get("staked")
             or position.get("staked_amount", 0) > 0
         )
+
+    def _is_position_staked(
+        self, position: Dict[str, Any]
+    ) -> Generator[None, None, bool]:
+        """Return whether the position may be staked, reading its Aero gauge when the stored flag says not."""
+        if self._has_staking_metadata(position):
+            return True
+        chain = position.get("chain")
+        pool_address = position.get("pool_address")
+        gauge_address = position.get("gauge_address")
+        safe_address = self.params.safe_contract_addresses.get(chain)
+        if not is_aero_position(position) or not gauge_address or not safe_address:
+            return False
+
+        # A restart between the stake tx and storing staked=True leaves the flag unset.
+        pool = self.pools.get(DexType.VELODROME.value)
+        if position.get("is_cl_pool"):
+            staked_ids, failed = yield from self._filter_staked_token_ids(
+                pool,
+                safe_address,
+                self._position_token_ids(position),
+                chain,
+                gauge_address,
+            )
+            staked = None if failed else bool(staked_ids)
+        else:
+            balance = yield from pool.read_staked_balance(
+                self,
+                lp_token=pool_address,
+                user_address=safe_address,
+                chain=chain,
+                gauge_address=gauge_address,
+            )
+            staked = None if balance is None else balance > 0
+
+        if staked is None:
+            self.context.logger.warning(
+                f"Could not read the stake of Aero pool {pool_address} in gauge "
+                f"{gauge_address}; trusting the stored flag"
+            )
+            return False
+        return staked
+
+    @staticmethod
+    def _position_token_ids(position: Dict[str, Any]) -> List[int]:
+        """Return the CL token IDs a position holds."""
+        token_ids = [
+            p["token_id"] for p in position.get("positions", []) if "token_id" in p
+        ]
+        if not token_ids and position.get("token_id") is not None:
+            token_ids = [position["token_id"]]
+        return token_ids
 
     def _build_unstake_lp_tokens_action(
         self, position: Dict[str, Any]
@@ -3354,6 +3597,8 @@ class LiquidityTraderBaseBehaviour(
             # Add gauge address if available
             if gauge_address:
                 unstake_action["gauge_address"] = gauge_address
+            if position.get("protocol"):
+                unstake_action["protocol"] = position["protocol"]
 
             self.context.logger.info(
                 f"Created unstake LP tokens action: {unstake_action}"
@@ -3450,11 +3695,7 @@ class LiquidityTraderBaseBehaviour(
             return self._build_unstake_lp_tokens_action(position)
 
         positions_data = position.get("positions", [])
-        token_ids = [p["token_id"] for p in positions_data if "token_id" in p]
-        if not token_ids:
-            token_id = position.get("token_id")
-            if token_id is not None:
-                token_ids = [token_id]
+        token_ids = self._position_token_ids(position)
         if not token_ids:
             self._log_verification_fallback(
                 "unstake", "no_token_ids", pool_address, chain
@@ -3524,6 +3765,103 @@ class LiquidityTraderBaseBehaviour(
             filtered_position.pop("token_id", None)
         filtered_position["gauge_address"] = gauge_address
         return self._build_unstake_lp_tokens_action(filtered_position)
+
+    def _prepare_unstaking_actions(
+        self, positions: List[Dict[str, Any]]
+    ) -> Generator[None, None, List[Dict[str, Any]]]:
+        """
+        Prepare unstaking actions in standard action format.
+
+        :param positions: current positions
+        :yield: while awaiting on-chain stake-state verification
+        :return: list of unstaking positions actions in standard format
+        """
+        actions = []
+
+        self.context.logger.info("Preparing unstaking actions")
+        self.context.logger.info(f"Positions data: {positions}")
+
+        for i, position in enumerate(positions):
+            self.context.logger.info(f"Processing position {i + 1}: {position}")
+            status = position.get("status")
+
+            if status == PositionStatus.OPEN.value:
+                is_staked = yield from self._is_position_staked(position)
+                if is_staked:
+                    unstake_action = (
+                        yield from self._build_unstake_lp_tokens_action_verified(
+                            position
+                        )
+                    )
+                    if unstake_action:
+                        actions.append(unstake_action)
+                        self.context.logger.info(
+                            "Added unstake LP tokens action before exit"
+                        )
+
+        self.context.logger.info(f"Unstaking actions prepared: {actions}")
+        return actions
+
+    def _prepare_exit_pool_actions(
+        self, positions: List[Dict[str, Any]], purpose: str = "withdrawal"
+    ) -> List[Dict[str, Any]]:
+        """
+        Prepare exit pool actions in standard action format.
+
+        :param positions: current positions
+        :param purpose: why the pools are exited, used in the action description
+        :return: list of exit pool actions in standard format
+        """
+        actions = []
+
+        self.context.logger.info(
+            f"Preparing exit actions for {len(positions)} positions"
+        )
+        self.context.logger.info(f"Positions type: {type(positions)}")
+        self.context.logger.info(f"Positions data: {positions}")
+
+        for i, position in enumerate(positions):
+            self.context.logger.info(f"Processing position {i + 1}: {position}")
+            self.context.logger.info(f"Position {i + 1} keys: {list(position.keys())}")
+            status = position.get("status")
+            self.context.logger.info(
+                f"Position {i + 1} status: {status} (type: {type(status)})"
+            )
+
+            if status == "OPEN" or status == "open":
+                self.context.logger.info(f"Creating exit action for position {i + 1}")
+
+                action = self._build_exit_pool_action_base(position)
+                if action:
+                    action["description"] = (
+                        f"Exit {position.get('token0_symbol')}/{position.get('token1_symbol')} pool for {purpose}"
+                    )
+
+                    action["assets"] = [
+                        position.get("token0"),
+                        position.get("token1"),
+                    ]
+
+                    if position.get("pool_fee") is not None:
+                        action["pool_fee"] = position.get("pool_fee")
+                    if position.get("tick_spacing") is not None:
+                        action["tick_spacing"] = position.get("tick_spacing")
+                    if position.get("tick_ranges") is not None:
+                        action["tick_ranges"] = position.get("tick_ranges")
+
+                    self.context.logger.info(f"Created exit action: {action}")
+                    actions.append(action)
+                else:
+                    self.context.logger.error(
+                        f"Failed to create exit action for position {i + 1}"
+                    )
+            else:
+                self.context.logger.info(
+                    f"Skipping position {i + 1} with status: {status}"
+                )
+
+        self.context.logger.info(f"Total exit actions prepared: {len(actions)}")
+        return actions
 
     def _update_airdrop_rewards(
         self, new_amount: int, chain: str, tx_hash: str = None  # type: ignore[assignment]
@@ -3648,6 +3986,52 @@ class LiquidityTraderBaseBehaviour(
                 f"Error fetching reward balances for {chain}: {str(e)}"
             )
             return reward_balances
+
+    def _refresh_stale_balances_onchain(
+        self,
+        chain: str,
+        safe_address: str,
+        balances: List[Dict[str, Any]],
+    ) -> Generator[None, None, None]:
+        """Overwrite stale cached amounts in ``balances`` with on-chain reads.
+
+        The stale SafeApi payload sizes swaps and transfers, so an amount
+        that no longer matches the Safe builds a tx that reverts. An entry
+        keeps its cached amount when the read fails. An entry whose amount
+        changed loses ``fiat_balance`` so its USD value is recomputed from
+        the fresh amount.
+
+        :param chain: the chain to read on-chain balances from.
+        :param safe_address: the Safe contract address to read balances for.
+        :param balances: parsed balance entries to refresh in place.
+        :yield: None, for async-style generator progression.
+        """
+        for entry in balances:
+            address = entry["address"]
+            try:
+                if entry["asset_type"] == "native":
+                    onchain_balance = yield from self._get_native_balance(
+                        chain, safe_address
+                    )
+                else:
+                    onchain_balance = yield from self._get_token_balance(
+                        chain, safe_address, address
+                    )
+            except Exception as e:
+                self.context.logger.warning(
+                    f"Error refreshing stale balance of {address} on {chain}: "
+                    f"{str(e)}; keeping the cached amount"
+                )
+                continue
+            if onchain_balance is None:
+                self.context.logger.warning(
+                    f"On-chain read of {address} on {chain} returned None; "
+                    "keeping the stale cached amount"
+                )
+                continue
+            if int(onchain_balance) != entry["balance"]:
+                entry["balance"] = int(onchain_balance)
+                entry["fiat_balance"] = None
 
     def _supplement_with_onchain_whitelisted_balances(
         self,
@@ -3791,6 +4175,311 @@ class LiquidityTraderBaseBehaviour(
                 f"Error getting last known price for token {token_address}: {str(e)}"
             )
             return None
+
+    def _get_all_positions_from_tx_receipt(
+        self, tx_hash: str, chain: str
+    ) -> Generator[None, None, Optional[List[Tuple[int, int, int, int, int]]]]:
+        """Extract data for all positions from a transaction receipt."""
+        response = yield from self.get_transaction_receipt(
+            tx_digest=tx_hash,
+            chain_id=chain,
+        )
+        if not response:
+            self.context.logger.error(
+                f"Error fetching tx receipt! Response: {response}"
+            )
+            return None
+
+        # Find all logs that match the IncreaseLiquidity event
+        matching_logs = [
+            log
+            for log in response.get("logs", [])
+            if _increase_liquidity_data_types(log)
+        ]
+
+        if not matching_logs:
+            self.context.logger.error("No logs found for IncreaseLiquidity event")
+            return None
+
+        positions_data = []
+
+        # Get the timestamp from the block (same for all positions in this tx)
+        block_number = response.get("blockNumber")
+        if block_number is None:
+            self.context.logger.error("Block number not found in transaction receipt.")
+            return None
+
+        block = yield from self.get_block(
+            block_number=block_number,
+            chain_id=chain,
+        )
+
+        if block is None:
+            self.context.logger.error(f"Failed to fetch block {block_number}")
+            return None
+
+        timestamp = block.get("timestamp")
+        if timestamp is None:
+            self.context.logger.error("Timestamp not found in block data.")
+            return None
+
+        # Process each matching log
+        for log in matching_logs:
+            try:
+                # Decode indexed parameter (tokenId)
+                token_id_topic = log.get("topics", [])[1]
+                if not token_id_topic:
+                    self.context.logger.error(
+                        f"Token ID topic is missing from log {log}"
+                    )
+                    continue
+
+                # Convert hex to bytes and decode
+                token_id_bytes = bytes.fromhex(token_id_topic[2:])
+                token_id = decode(["uint256"], token_id_bytes)[0]
+
+                # Decode non-indexed parameters (liquidity, amount0, amount1) from the data field
+                data_hex = log.get("data")
+                if not data_hex:
+                    self.context.logger.error(f"Data field is empty in log {log}")
+                    continue
+
+                data_bytes = bytes.fromhex(data_hex[2:])
+                decoded_data = decode(_increase_liquidity_data_types(log), data_bytes)
+                liquidity = decoded_data[0]
+                amount0 = decoded_data[1]
+                amount1 = decoded_data[2]
+
+                # Add this position's data to the list
+                positions_data.append(
+                    (token_id, liquidity, amount0, amount1, timestamp)
+                )
+
+                self.context.logger.info(
+                    f"Found position: token_id={token_id}, liquidity={liquidity}, "
+                    f"amount0={amount0}, amount1={amount1}"
+                )
+
+            except Exception as e:
+                self.context.logger.error(f"Error decoding data from mint event: {e}")
+                continue
+
+        if not positions_data:
+            self.context.logger.error("Failed to extract any position data from logs")
+            return None
+
+        return positions_data
+
+    def _accumulate_transaction_costs(
+        self, tx_hash: str, position: Optional[Dict]
+    ) -> Generator[None, None, None]:
+        """Add gas costs from this transaction to running total using KV store"""
+        try:
+            chain = position.get("chain")
+            pool_address = position.get("pool_address")
+            gas_cost_usd = yield from self._get_gas_cost_usd(tx_hash, chain)
+
+            # Update entry costs in KV store
+            updated_costs = yield from self._update_entry_costs(
+                chain, pool_address, gas_cost_usd
+            )
+
+            self.context.logger.info(
+                f"Added gas cost: ${gas_cost_usd:.6f}, total_costs=${updated_costs:.6f} for position {pool_address}"
+            )
+
+        except Exception as e:
+            self.context.logger.error(f"Error accumulating transaction costs: {e}")
+            return
+
+    def _get_gas_cost_usd(
+        self, tx_hash: str, chain: str
+    ) -> Generator[None, None, float]:
+        """Extract gas cost in USD from transaction receipt"""
+        try:
+            receipt = yield from self.get_transaction_receipt(
+                tx_digest=tx_hash, chain_id=chain
+            )
+
+            if receipt:
+                gas_used = receipt.get("gasUsed", 0)
+                gas_price = receipt.get("effectiveGasPrice", 0)
+
+                # Use existing _fetch_zero_address_price() for ETH price
+                eth_price_usd = yield from self._fetch_zero_address_price()
+                if not eth_price_usd:
+                    return 0.0
+
+                # L2 cost calculation
+                l2_cost = (gas_used * gas_price) / 1e18
+
+                # L1 cost calculation
+                l1_fee = (
+                    int(receipt.get("l1Fee", "0x0"), 16) / 1e18
+                )  # Convert hex to decimal
+
+                # Total cost should be
+                total_cost_eth = l2_cost + l1_fee
+                total_cost_usd = total_cost_eth * eth_price_usd
+
+                self.context.logger.info(
+                    f"Total cost: {total_cost_eth}, Total cost usd: {total_cost_usd} for transaction {tx_hash}"
+                )
+
+                return total_cost_usd
+
+            return 0.0
+        except Exception as e:
+            self.context.logger.error(f"Error calculating gas cost: {e}")
+            return 0.0
+
+    def _convert_amounts_to_usd(
+        self, amount0, amount1, token0_addr, token1_addr, chain
+    ) -> Generator[None, None, float]:
+        """Convert token amounts to USD using existing price patterns"""
+        try:
+            total_usd = 0.0
+
+            if amount0 and token0_addr:
+                # Get token0 decimals and price
+                token0_decimals = yield from self._get_token_decimals(
+                    chain, token0_addr
+                )
+                if token0_decimals:
+                    adjusted_amount0 = amount0 / (10**token0_decimals)
+                    if token0_addr == ZERO_ADDRESS:
+                        token0_price = yield from self._fetch_zero_address_price()
+                    else:
+                        token0_price = yield from self._fetch_token_price(
+                            token0_addr, chain
+                        )
+
+                    if token0_price:
+                        total_usd += adjusted_amount0 * token0_price
+
+            if amount1 and token1_addr:
+                # Get token1 decimals and price
+                token1_decimals = yield from self._get_token_decimals(
+                    chain, token1_addr
+                )
+                if token1_decimals:
+                    adjusted_amount1 = amount1 / (10**token1_decimals)
+                    if token1_addr == ZERO_ADDRESS:
+                        token1_price = yield from self._fetch_zero_address_price()
+                    else:
+                        token1_price = yield from self._fetch_token_price(
+                            token1_addr, chain
+                        )
+
+                    if token1_price:
+                        total_usd += adjusted_amount1 * token1_price
+
+            return total_usd
+
+        except Exception as e:
+            self.context.logger.error(f"Error converting amounts to USD: {e}")
+            return 0.0
+
+    def _get_updated_entry_costs_key(
+        self, chain: str, position_id: str, entry_timestamp: str
+    ) -> str:
+        """Generate unique key for entry costs storage"""
+        return f"entry_costs_{chain}_{position_id}_{entry_timestamp}"
+
+    def _get_entry_costs(
+        self, chain: str, position_id: str
+    ) -> Generator[None, None, float]:
+        """Retrieve entry costs from KV store"""
+        try:
+            key = self._get_entry_costs_key(chain, position_id)
+            entry_costs_dict = yield from self._get_all_entry_costs()
+
+            costs = entry_costs_dict.get(key, 0.0)
+            self.context.logger.debug(f"Retrieved entry costs: {key} = ${costs:.6f}")
+            return costs
+        except Exception as e:
+            self.context.logger.error(f"Error retrieving entry costs: {e}")
+            return 0.0
+
+    def _get_updated_entry_costs(
+        self, chain: str, position_id: str, entry_timestamp: str
+    ) -> Generator[None, None, float]:
+        """Retrieve entry costs from KV store"""
+        try:
+            key = self._get_updated_entry_costs_key(chain, position_id, entry_timestamp)
+            entry_costs_dict = yield from self._get_all_entry_costs()
+
+            costs = entry_costs_dict.get(key, 0.0)
+            self.context.logger.debug(f"Retrieved entry costs: {key} = ${costs:.6f}")
+            return costs
+        except Exception as e:
+            self.context.logger.error(f"Error retrieving entry costs: {e}")
+            return 0.0
+
+    def _update_entry_costs(
+        self, chain: str, position_id: str, additional_cost: float
+    ) -> Generator[None, None, float]:
+        """Update entry costs by adding additional cost"""
+        try:
+            current_costs = yield from self._get_entry_costs(chain, position_id)
+            new_costs = current_costs + additional_cost
+
+            yield from self._store_entry_costs(chain, position_id, new_costs)
+
+            self.context.logger.info(
+                f"Updated entry costs: ${current_costs:.6f} + ${additional_cost:.6f} = ${new_costs:.6f}"
+            )
+            return new_costs
+        except Exception as e:
+            self.context.logger.error(f"Error updating entry costs: {e}")
+            return 0.0
+
+    def _rename_entry_costs_key(
+        self, current_position: Optional[dict]
+    ) -> Generator[None, None, None]:
+        """Rename an entry costs key in the KV store"""
+        try:
+            chain = current_position.get("chain")
+            pool_address = current_position.get("pool_address")
+            entry_timestamp = current_position.get("enter_timestamp")
+            old_key = self._get_entry_costs_key(chain, pool_address)
+            new_key = self._get_updated_entry_costs_key(
+                chain, pool_address, entry_timestamp
+            )
+
+            # Get all entry costs from KV store
+            entry_costs_dict = yield from self._get_all_entry_costs()
+
+            # Check if old key exists
+            if old_key not in entry_costs_dict:
+                self.context.logger.warning(
+                    f"Old key {old_key} not found in entry costs"
+                )
+
+            # Check if new key already exists (avoid overwriting)
+            if new_key in entry_costs_dict:
+                self.context.logger.warning(
+                    f"New key {new_key} already exists in entry costs"
+                )
+
+            # Get the value from old key
+            cost_value = entry_costs_dict[old_key]
+
+            # Add value to new key and remove old key
+            entry_costs_dict[new_key] = cost_value
+            del entry_costs_dict[old_key]
+
+            # Store updated dictionary back to KV store
+            yield from self._write_kv(
+                {"entry_costs_dict": json.dumps(entry_costs_dict, ensure_ascii=True)}
+            )
+
+            self.context.logger.info(
+                f"Successfully renamed entry costs key: {old_key} -> {new_key} (value: ${cost_value:.6f})"
+            )
+
+        except Exception as e:
+            self.context.logger.error(f"Error renaming entry costs key: {e}")
 
 
 def execute_strategy(

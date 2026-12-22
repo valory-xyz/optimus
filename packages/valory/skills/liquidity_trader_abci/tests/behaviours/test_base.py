@@ -25,14 +25,16 @@ import json
 import os
 import tempfile
 import time
-from typing import Any, Generator, Optional
+from typing import Any, Dict, Generator, List, Optional
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 
+from packages.valory.contracts.staking_token.contract import StakingTokenContract
 from packages.valory.skills.liquidity_trader_abci.behaviours.base import (
     AIRDROP_TOTAL_KEY,
     Action,
+    COIN_ID_MAPPING,
     ETH_REMAINING_KEY,
     GasCostTracker,
     HELD_ASSETS,
@@ -42,6 +44,7 @@ from packages.valory.skills.liquidity_trader_abci.behaviours.base import (
     NEW_STAKING_CHECKER_VERSION,
     OLAS_ADDRESSES,
     PRICE_CACHE_KEY_PREFIX,
+    REQUIRED_REQUESTS_SAFETY_MARGIN,
     REWARD_UPDATE_INTERVAL,
     REWARD_UPDATE_KEY_PREFIX,
     WHITELISTED_ASSETS,
@@ -1518,6 +1521,38 @@ class TestGetSafeBalancesFromSafeApi:
         assert len(result) == 1
         assert result[0]["asset_symbol"] == "VELO"
 
+    def test_reward_token_listed_by_safe_api_is_not_duplicated(self) -> None:
+        """A reward token SafeApi lists keeps one entry; an unlisted one is added."""
+        velo = "0x9560e827aF36c94D2Ac33a39bCE1Fe78631088Db"
+        olas = "0xFC2E6e6BCbd49ccf3A5f029c79984372DcBFE527"
+        b = _make_optimism_b()
+        b._fetch_safe_balances_with_pagination = _make_gen(  # type: ignore[assignment,method-assign]
+            (
+                True,
+                [
+                    {
+                        "tokenAddress": velo,
+                        "token": {"symbol": "VELO"},
+                        "balance": "100",
+                        "fiatBalance": "0.95",
+                        "fiatConversion": "0.0095",
+                    }
+                ],
+            )
+        )
+        b._fetch_reward_balances = _make_gen(  # type: ignore[assignment,method-assign]
+            [
+                {"asset_symbol": "VELO", "address": velo.lower(), "balance": 100},
+                {"asset_symbol": "OLAS", "address": olas, "balance": 7},
+            ]
+        )
+        result = _exhaust(b._get_safe_balances_from_safe_api("optimism"))
+        assert [(r["asset_symbol"], r["balance"]) for r in result] == [
+            ("VELO", 100),
+            ("OLAS", 7),
+        ]
+        assert result[0]["fiat_balance"] == "0.95"
+
     def test_api_failure_falls_back_to_cache(self) -> None:
         """API fails - fall back to KV-cached balances."""
         cached_data = [
@@ -1529,6 +1564,8 @@ class TestGetSafeBalancesFromSafeApi:
             },
         ]
         b = _make_optimism_b()
+        b._get_native_balance = _make_gen(None)  # type: ignore[assignment,method-assign]
+        b._get_token_balance = _make_gen(None)  # type: ignore[assignment,method-assign]
         b._fetch_safe_balances_with_pagination = _make_gen((False, []))  # type: ignore[assignment,method-assign]
         b._read_kv = _make_gen({"safe_balances_optimism": json.dumps(cached_data)})  # type: ignore[assignment,method-assign]
         result = _exhaust(b._get_safe_balances_from_safe_api("optimism"))
@@ -1695,6 +1732,7 @@ class TestGetSafeBalancesFromSafeApi:
         )
 
         b = _make_optimism_b()
+        b._get_native_balance = _make_gen(None)  # type: ignore[assignment,method-assign]
         now = 1_700_000_000
         cached = [{"tokenAddress": None, "balance": "55"}]
         b._get_current_timestamp = lambda: now  # type: ignore[assignment,method-assign]
@@ -1712,6 +1750,86 @@ class TestGetSafeBalancesFromSafeApi:
         result = _exhaust(b._get_safe_balances_from_safe_api("optimism"))
         eths = [r for r in result if r["asset_symbol"] == "ETH"]
         assert eths and eths[0]["balance"] == 55
+
+    def _stale_usdt_b(self) -> Any:
+        """Behaviour whose SafeApi fails over a stale ETH + USDT payload.
+
+        :return: behaviour instance serving the stale payload.
+        """
+        cached = [
+            {
+                "tokenAddress": None,
+                "balance": "1000",
+                "fiatBalance": "3.0",
+                "fiatConversion": "3000.0",
+            },
+            {
+                "tokenAddress": "0x" + "cc" * 20,
+                "token": {"symbol": "USDT"},
+                "balance": "4764504",
+                "fiatBalance": "4.764504",
+                "fiatConversion": "1.0",
+            },
+        ]
+        b = _make_optimism_b()
+        b._fetch_safe_balances_with_pagination = _make_gen((False, []))  # type: ignore[assignment,method-assign]
+        b._read_kv = _make_gen({"safe_balances_optimism": json.dumps(cached)})  # type: ignore[assignment,method-assign]
+        return b
+
+    def test_stale_payload_amounts_refreshed_onchain(self) -> None:
+        """A stale payload's cached amounts are replaced by the live on-chain ones."""
+        b = self._stale_usdt_b()
+        b._get_native_balance = _make_gen(1000)  # type: ignore[assignment,method-assign]
+        b._get_token_balance = _make_gen(1705125)  # type: ignore[assignment,method-assign]
+        result = _exhaust(b._get_safe_balances_from_safe_api("optimism"))
+        eth, usdt = result
+        assert eth["balance"] == 1000
+        assert eth["fiat_balance"] == "3.0"
+        assert usdt["balance"] == 1705125
+        assert usdt["fiat_balance"] is None
+        assert usdt["fiat_conversion"] == "1.0"
+
+    def test_stale_payload_keeps_cached_amount_when_onchain_read_fails(
+        self,
+    ) -> None:
+        """A failed on-chain read keeps the cached amount and its USD value."""
+        b = self._stale_usdt_b()
+
+        def raising_native_balance(chain: Any, account: Any) -> Any:
+            yield
+            raise RuntimeError("rpc down")
+
+        b._get_native_balance = raising_native_balance  # type: ignore[assignment,method-assign]
+        b._get_token_balance = _make_gen(None)  # type: ignore[assignment,method-assign]
+        result = _exhaust(b._get_safe_balances_from_safe_api("optimism"))
+        eth, usdt = result
+        assert eth["balance"] == 1000
+        assert eth["fiat_balance"] == "3.0"
+        assert usdt["balance"] == 4764504
+        assert usdt["fiat_balance"] == "4.764504"
+
+    def test_fresh_safeapi_payload_not_reread_onchain(self) -> None:
+        """A successful SafeApi response is served as returned."""
+        b = _make_optimism_b()
+        b._get_native_balance = _make_gen(1)  # type: ignore[assignment,method-assign]
+        b._get_token_balance = _make_gen(1)  # type: ignore[assignment,method-assign]
+        b._fetch_safe_balances_with_pagination = _make_gen(  # type: ignore[assignment,method-assign]
+            (
+                True,
+                [
+                    {"tokenAddress": None, "balance": "1000", "fiatBalance": "3.0"},
+                    {
+                        "tokenAddress": "0x" + "cc" * 20,
+                        "token": {"symbol": "USDT"},
+                        "balance": "4764504",
+                        "fiatBalance": "4.764504",
+                    },
+                ],
+            )
+        )
+        result = _exhaust(b._get_safe_balances_from_safe_api("optimism"))
+        assert [r["balance"] for r in result] == [1000, 4764504]
+        assert [r["fiat_balance"] for r in result] == ["3.0", "4.764504"]
 
     def test_backstop_integrates_when_safeapi_partial(self) -> None:
         """End-to-end backstop integration when SafeApi returns partial data.
@@ -1968,48 +2086,80 @@ class TestWhitelistInvariants:
     These assertions pin the exact membership and the investable-vs-held split.
     """
 
-    # Lowercased; symbols in comments for reviewer legibility.
     OPTIMISM_INVESTABLE = {
-        "0x0b2c639c533813f4aa9d7837caf62653d097ff85",  # USDC (native)
-        "0x2218a117083f5b482b0bb821d27056ba9c04b1d3",  # sDAI
-        "0x01bff41798a0bcf287b996046ca68b395dbc1071",  # USDT0
-        "0x7f5c764cbc14f9669b88837ca1490cca17c31607",  # USDC.e
-        "0x94b008aa00579c1307b0ef2c499ad98a8ce58e58",  # USDT (bridged)
+        "0x0b2c639c533813f4aa9d7837caf62653d097ff85": "USDC",
+        "0x94b008aa00579c1307b0ef2c499ad98a8ce58e58": "USDT",
+        "0x01bff41798a0bcf287b996046ca68b395dbc1071": "USDT0",
+        "0xda10009cbd5d07dd0cecc66161fc93d7c9000da1": "DAI",
+        "0x4f13a96ec5c4cf34e442b46bbd98a0791f20edc3": "USDS",
     }
     BASE_INVESTABLE = {
-        "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",  # USDC (native)
-        "0x03569cc076654f82679c4ba2124d64774781b01d",  # BOLD
-        "0x526728dbc96689597f85ae4cd716d4f7fccbae9d",  # msUSD
-        "0xe5020a6d073a794b6e7f05678707de47986fb0b6",  # frxUSD
-        "0xcfa3ef56d303ae4faaba0592388f19d7c3399fb4",  # eUSD
-        "0xeb466342c4d449bc9f53a865d5cb90586f405215",  # axlUSDC
+        "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "USDC",
+        "0xfde4c96c8593536e31f229ea8f37b2ada2699bb2": "USDT",
+        "0x50c5725949a6f0c72e6c4a641f24049a917db0cb": "DAI",
+        "0x820c137fa70c8691f0e44dc420a5e53c168921dc": "USDS",
     }
-    OUSDT = "0x1217bfe6c773eec6cc4a38b5dc45b92292b6e189"
+    OPTIMISM_LEGACY = {
+        "0x1217bfe6c773eec6cc4a38b5dc45b92292b6e189": "oUSDT",
+        "0x2218a117083f5b482b0bb821d27056ba9c04b1d3": "sDAI",
+        "0x7f5c764cbc14f9669b88837ca1490cca17c31607": "USDC.e",
+        "0x03569cc076654f82679c4ba2124d64774781b01d": "BOLD",
+    }
+    BASE_LEGACY = {
+        "0x526728dbc96689597f85ae4cd716d4f7fccbae9d": "msUSD",
+        "0xe5020a6d073a794b6e7f05678707de47986fb0b6": "frxUSD",
+        "0xcfa3ef56d303ae4faaba0592388f19d7c3399fb4": "eUSD",
+        "0xeb466342c4d449bc9f53a865d5cb90586f405215": "axlUSDC",
+        "0x03569cc076654f82679c4ba2124d64774781b01d": "BOLD",
+    }
 
     def test_optimism_investable_set_is_exact(self) -> None:
-        """Optimism investable whitelist is exactly the curated five."""
-        assert {a.lower() for a in WHITELISTED_ASSETS["optimism"]} == (
-            self.OPTIMISM_INVESTABLE
-        )
+        """Optimism investable whitelist is exactly the curated set."""
+        assert WHITELISTED_ASSETS["optimism"] == self.OPTIMISM_INVESTABLE
 
     def test_base_investable_set_is_exact(self) -> None:
-        """Base investable whitelist is exactly the curated six."""
-        assert {a.lower() for a in WHITELISTED_ASSETS["base"]} == self.BASE_INVESTABLE
+        """Base investable whitelist is exactly the curated set."""
+        assert WHITELISTED_ASSETS["base"] == self.BASE_INVESTABLE
 
-    def test_ousdt_is_not_investable_on_optimism(self) -> None:
-        """Legacy oUSDT is excluded from the investable whitelist (no new investment)."""
-        assert self.OUSDT not in {a.lower() for a in WHITELISTED_ASSETS["optimism"]}
+    def test_optimism_legacy_set_is_exact(self) -> None:
+        """Optimism legacy-held entries are exactly the retired tokens."""
+        assert LEGACY_HELD_ASSETS["optimism"] == self.OPTIMISM_LEGACY
 
-    def test_ousdt_remains_in_optimism_held_set(self) -> None:
-        """Legacy oUSDT stays in the held/sweep set so existing holdings convert."""
-        assert self.OUSDT in {a.lower() for a in HELD_ASSETS["optimism"]}
-        assert self.OUSDT in LEGACY_HELD_ASSETS["optimism"]
+    def test_base_legacy_set_is_exact(self) -> None:
+        """Base legacy-held entries are exactly the retired tokens."""
+        assert LEGACY_HELD_ASSETS["base"] == self.BASE_LEGACY
 
     def test_held_assets_is_superset_of_investable(self) -> None:
         """HELD_ASSETS is always a superset of the investable whitelist."""
         for chain, investable in WHITELISTED_ASSETS.items():
             held = {a.lower() for a in HELD_ASSETS[chain]}
             assert {a.lower() for a in investable}.issubset(held)
+
+    @pytest.mark.parametrize("chain", ["optimism", "base"])
+    def test_every_held_asset_has_a_coingecko_id(self, chain: str) -> None:
+        """Every investable or legacy-held stable has a CoinGecko id for its symbol."""
+        # The depeg filter and the sweep valuation look the symbol up in
+        # COIN_ID_MAPPING; a missing or None id makes a token invisible to both.
+        for symbol in HELD_ASSETS[chain].values():
+            assert COIN_ID_MAPPING[chain].get(symbol.lower()), symbol
+
+    @pytest.mark.parametrize(
+        "chain, symbol, coin_id",
+        [
+            ("optimism", "BOLD", "liquity-bold-2"),
+            ("optimism", "DAI", "makerdao-optimism-bridged-dai-optimism"),
+            ("optimism", "USDS", "usds"),
+            ("base", "BOLD", "liquity-bold-2"),
+            ("base", "DAI", "l2-standard-bridged-dai-base"),
+            ("base", "USDS", "usds"),
+        ],
+    )
+    def test_held_stable_resolves_to_its_coin_id(
+        self, chain: str, symbol: str, coin_id: str
+    ) -> None:
+        """A held stable resolves to its CoinGecko id from its held symbol."""
+        assert symbol in HELD_ASSETS[chain].values()
+        assert COIN_ID_MAPPING[chain][symbol.lower()] == coin_id
 
 
 class TestGetModeBalances:
@@ -2869,36 +3019,47 @@ class TestCalculateMinSafeTx:
         """Test no liveness ratio."""
         b = _make_behaviour()
         b._get_liveness_ratio = _make_gen(None)  # type: ignore[assignment,method-assign]
-        b._get_liveness_period = _make_gen(86400)  # type: ignore[assignment,method-assign]
-        result = _exhaust(b._calculate_min_num_of_safe_tx_required("optimism"))
+        result = _exhaust(
+            b._calculate_min_num_of_safe_tx_required("optimism", 1700000000, 86400)
+        )
         assert result is None
 
     def test_no_liveness_period(self) -> None:
         """Test no liveness period."""
         b = _make_behaviour()
         b._get_liveness_ratio = _make_gen(1000)  # type: ignore[assignment,method-assign]
-        b._get_liveness_period = _make_gen(None)  # type: ignore[assignment,method-assign]
-        result = _exhaust(b._calculate_min_num_of_safe_tx_required("optimism"))
+        result = _exhaust(
+            b._calculate_min_num_of_safe_tx_required("optimism", 1700000000, None)
+        )
         assert result is None
 
     def test_no_checkpoint(self) -> None:
         """Test no checkpoint."""
         b = _make_behaviour()
         b._get_liveness_ratio = _make_gen(10**18)  # type: ignore[assignment,method-assign]
-        b._get_liveness_period = _make_gen(86400)  # type: ignore[assignment,method-assign]
-        b._get_ts_checkpoint = _make_gen(None)  # type: ignore[assignment,method-assign]
-        result = _exhaust(b._calculate_min_num_of_safe_tx_required("optimism"))
+        result = _exhaust(
+            b._calculate_min_num_of_safe_tx_required("optimism", None, 86400)
+        )
         assert result is None
 
     def test_success(self) -> None:
         """Test success."""
         b = _make_behaviour()
         b._get_liveness_ratio = _make_gen(10**18)  # type: ignore[assignment,method-assign]
-        b._get_liveness_period = _make_gen(86400)  # type: ignore[assignment,method-assign]
-        b._get_ts_checkpoint = _make_gen(1700000000 - 86400)  # type: ignore[assignment,method-assign]
-        result = _exhaust(b._calculate_min_num_of_safe_tx_required("optimism"))
-        assert isinstance(result, int)
-        assert result > 0
+        b.contract_interact = MagicMock(  # type: ignore[method-assign]
+            side_effect=AssertionError("must reuse the values passed in")
+        )
+        rs = MagicMock()
+        rs.last_round_transition_timestamp.timestamp.return_value = 1700000000.0
+        with patch.object(
+            type(b), "round_sequence", new_callable=PropertyMock, return_value=rs
+        ):
+            result = _exhaust(
+                b._calculate_min_num_of_safe_tx_required(
+                    "optimism", 1700000000 - 2 * 86400, 86400
+                )
+            )
+        assert result == 2 * 86400 + REQUIRED_REQUESTS_SAFETY_MARGIN
 
 
 class TestInvalidateClPoolCache:
@@ -3216,6 +3377,30 @@ class TestGetTsCheckpoint:
         b.contract_interact = _make_gen(1700000050)  # type: ignore[assignment,method-assign]
         result = _exhaust(b._get_ts_checkpoint("optimism"))
         assert result == 1700000050
+
+
+class TestGetAvailableRewards:
+    """Test _get_available_rewards."""
+
+    def test_returns_available_rewards(self) -> None:
+        """Test it reads the staking contract's available rewards."""
+        b = _make_behaviour()
+        calls = []
+
+        def fake_contract_interact(**kwargs: Any) -> Generator[Any, Any, Any]:
+            """Fake contract interact."""
+            calls.append(kwargs)
+            yield
+            return 123
+
+        b.contract_interact = fake_contract_interact  # type: ignore[assignment,method-assign]
+        result = _exhaust(b._get_available_rewards("optimism"))
+        assert result == 123
+        assert calls[0]["contract_callable"] == "available_rewards"
+        assert calls[0]["contract_address"] == "0x" + "11" * 20
+        assert calls[0]["chain_id"] == "optimism"
+        assert calls[0]["data_key"] == "data"
+        assert calls[0]["contract_public_id"] == StakingTokenContract.contract_id
 
 
 class TestGetLivenessRatio:
@@ -4210,7 +4395,20 @@ class TestQueryServiceRewards:
         resp.body = json.dumps({"data": {"service": None}}).encode("utf-8")
         b.get_http_response = _make_gen(resp)  # type: ignore[assignment,method-assign]
         result = _exhaust(b.query_service_rewards("optimism"))
+        assert result == {}
+
+    def test_graphql_errors_are_no_answer(self) -> None:
+        """A 200 with a GraphQL errors array is no answer, and the errors are logged."""
+        b = _make_behaviour()
+        resp = MagicMock()
+        resp.status_code = 200
+        resp.body = json.dumps(
+            {"errors": [{"message": "auth error: malformed API key"}]}
+        ).encode("utf-8")
+        b.get_http_response = _make_gen(resp)  # type: ignore[assignment,method-assign]
+        result = _exhaust(b.query_service_rewards("optimism"))
         assert result is None
+        assert "auth error: malformed API key" in b.context.logger.error.call_args[0][0]
 
     def test_failure(self) -> None:
         """Test failure."""
@@ -4233,6 +4431,38 @@ class TestQueryServiceRewards:
         assert result is None
         b.context.logger.error.assert_called()
 
+    @pytest.mark.parametrize(
+        ("status_code", "body", "log_level", "expected"),
+        [
+            (200, {"message": "Not found"}, "warning", {}),
+            (200, {"errors": [{"message": "auth error"}]}, "error", None),
+            (500, {"message": "Internal error"}, "error", None),
+        ],
+    )
+    def test_logs_endpoint_without_api_key(
+        self,
+        status_code: int,
+        body: Dict[str, Any],
+        log_level: str,
+        expected: Optional[Dict],
+    ) -> None:
+        """Logged endpoints redact the API key."""
+        b = _make_behaviour()
+        b.params.staking_subgraph_endpoints = {
+            "optimism": "https://gateway.thegraph.com/api/s3cr3t/subgraphs/id/2fe1"
+        }
+        resp = MagicMock()
+        resp.status_code = status_code
+        resp.body = json.dumps(body).encode("utf-8")
+        b.get_http_response = _make_gen(resp)  # type: ignore[assignment,method-assign]
+        result = _exhaust(b.query_service_rewards("optimism"))
+        assert result == expected
+        message = getattr(b.context.logger, log_level).call_args[0][0]
+        assert (
+            "https://gateway.thegraph.com/api/<redacted>/subgraphs/id/2fe1" in message
+        )
+        assert "s3cr3t" not in message
+
     def test_data_null_response(self) -> None:
         """Test query_service_rewards when data is null in response."""
         b = _make_behaviour()
@@ -4241,7 +4471,7 @@ class TestQueryServiceRewards:
         resp.body = json.dumps({"data": None}).encode("utf-8")
         b.get_http_response = _make_gen(resp)  # type: ignore[assignment,method-assign]
         result = _exhaust(b.query_service_rewards("optimism"))
-        assert result is None
+        assert result == {}
 
 
 class TestUpdateAccumulatedRewardsForChain:
@@ -4253,28 +4483,103 @@ class TestUpdateAccumulatedRewardsForChain:
         b.should_update_rewards_from_subgraph = _make_gen(False)  # type: ignore[assignment,method-assign]
         _exhaust(b.update_accumulated_rewards_for_chain("optimism"))
 
-    def test_no_service_data(self) -> None:
-        """Test no service data."""
+    @staticmethod
+    def _capture_writes(
+        b: LiquidityTraderBaseBehaviour, succeed: bool = True
+    ) -> List[Dict[str, str]]:
+        writes: List[Dict[str, str]] = []
+
+        def fake_write_kv(data: Dict[str, str]) -> Generator[None, None, bool]:
+            writes.append(data)
+            yield
+            return succeed
+
+        b._write_kv = fake_write_kv  # type: ignore[assignment,method-assign]
+        b._get_current_timestamp = MagicMock(return_value=1793232000)  # type: ignore[method-assign]
+        return writes
+
+    def test_no_service_data_records_attempt(self) -> None:
+        """An empty answer still stamps the update time."""
+        b = _make_behaviour()
+        b.should_update_rewards_from_subgraph = _make_gen(True)  # type: ignore[assignment,method-assign]
+        b.query_service_rewards = _make_gen({})  # type: ignore[assignment,method-assign]
+        writes = self._capture_writes(b)
+        _exhaust(b.update_accumulated_rewards_for_chain("optimism"))
+        assert writes == [{"last_reward_update_optimism": "1793232000"}]
+
+    def test_no_answer_retries_next_period(self) -> None:
+        """A failed query records nothing, so the next period queries again."""
         b = _make_behaviour()
         b.should_update_rewards_from_subgraph = _make_gen(True)  # type: ignore[assignment,method-assign]
         b.query_service_rewards = _make_gen(None)  # type: ignore[assignment,method-assign]
+        writes = self._capture_writes(b)
         _exhaust(b.update_accumulated_rewards_for_chain("optimism"))
+        assert writes == []
 
     def test_success(self) -> None:
-        """Test success."""
+        """A success stores the accumulated rewards, then stamps the update time."""
         b = _make_behaviour()
         b.should_update_rewards_from_subgraph = _make_gen(True)  # type: ignore[assignment,method-assign]
         b.query_service_rewards = _make_gen({"olasRewardsEarned": "500"})  # type: ignore[assignment,method-assign]
-        b._write_kv = _make_gen(True)  # type: ignore[assignment,method-assign]
+        writes = self._capture_writes(b)
         _exhaust(b.update_accumulated_rewards_for_chain("optimism"))
+        rewards_key = (
+            f"accumulated_rewards_optimism_{OLAS_ADDRESSES['optimism'].lower()}"
+        )
+        assert writes == [
+            {rewards_key: "500"},
+            {"last_reward_update_optimism": "1793232000"},
+        ]
+        b.context.logger.error.assert_not_called()
 
     def test_invalid_rewards_value(self) -> None:
-        """Test invalid rewards value."""
+        """An unparseable rewards value is stored as zero."""
         b = _make_behaviour()
         b.should_update_rewards_from_subgraph = _make_gen(True)  # type: ignore[assignment,method-assign]
         b.query_service_rewards = _make_gen({"olasRewardsEarned": "not_a_number"})  # type: ignore[assignment,method-assign]
-        b._write_kv = _make_gen(True)  # type: ignore[assignment,method-assign]
+        writes = self._capture_writes(b)
         _exhaust(b.update_accumulated_rewards_for_chain("optimism"))
+        rewards_key = (
+            f"accumulated_rewards_optimism_{OLAS_ADDRESSES['optimism'].lower()}"
+        )
+        assert writes[0] == {rewards_key: "0"}
+
+    def test_failed_rewards_write_is_not_stamped(self) -> None:
+        """A failed rewards write leaves the update unstamped, so it is retried."""
+        b = _make_behaviour()
+        b.should_update_rewards_from_subgraph = _make_gen(True)  # type: ignore[assignment,method-assign]
+        b.query_service_rewards = _make_gen({"olasRewardsEarned": "500"})  # type: ignore[assignment,method-assign]
+        writes = self._capture_writes(b, succeed=False)
+        _exhaust(b.update_accumulated_rewards_for_chain("optimism"))
+        rewards_key = (
+            f"accumulated_rewards_optimism_{OLAS_ADDRESSES['optimism'].lower()}"
+        )
+        assert writes == [{rewards_key: "500"}]
+        errors = [c[0][0] for c in b.context.logger.error.call_args_list]
+        assert errors == ["KV write failed storing accumulated rewards for optimism"]
+        infos = [c[0][0] for c in b.context.logger.info.call_args_list]
+        assert "Completed reward update for optimism" not in infos
+
+    def test_failed_stamp_is_logged(self) -> None:
+        """A failed stamp write is logged."""
+        b = _make_behaviour()
+        b.should_update_rewards_from_subgraph = _make_gen(True)  # type: ignore[assignment,method-assign]
+        b.query_service_rewards = _make_gen({})  # type: ignore[assignment,method-assign]
+        self._capture_writes(b, succeed=False)
+        _exhaust(b.update_accumulated_rewards_for_chain("optimism"))
+        errors = [c[0][0] for c in b.context.logger.error.call_args_list]
+        assert errors == [
+            "KV write failed recording the reward update time for optimism"
+        ]
+
+    def test_chain_without_olas_address_is_stamped(self) -> None:
+        """A chain with no OLAS address has no rewards to store but is still stamped."""
+        b = _make_behaviour()
+        b.should_update_rewards_from_subgraph = _make_gen(True)  # type: ignore[assignment,method-assign]
+        b.query_service_rewards = _make_gen({"olasRewardsEarned": "500"})  # type: ignore[assignment,method-assign]
+        writes = self._capture_writes(b)
+        _exhaust(b.update_accumulated_rewards_for_chain("no_olas_chain"))
+        assert writes == [{"last_reward_update_no_olas_chain": "1793232000"}]
 
 
 class TestShouldUpdateRewardsFromSubgraph:

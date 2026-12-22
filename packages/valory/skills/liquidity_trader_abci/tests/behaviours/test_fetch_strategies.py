@@ -21,6 +21,7 @@
 
 # pylint: skip-file
 
+import copy
 import json
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -38,8 +39,12 @@ from packages.valory.skills.liquidity_trader_abci.behaviours.base import (
 from packages.valory.skills.liquidity_trader_abci.behaviours.fetch_strategies import (
     CONTRACT_CHECK_CACHE_PREFIX,
     FetchStrategiesBehaviour,
+    ROI_UNAVAILABLE,
     TRANSFER_EVENT_SIGNATURE,
     ZERO_ADDRESS_PADDED,
+)
+from packages.valory.skills.liquidity_trader_abci.pools.velodrome import (
+    AERO_PROTOCOL,
 )
 
 
@@ -51,19 +56,27 @@ def _mk():
     obj.current_positions = []
     obj.portfolio_data = {}
     obj.assets = {}
-    obj.whitelisted_assets = {}
     obj.funding_events = {}
     obj.agent_performance = {}
     obj.initial_investment_values_per_pool = {}
     obj.pools = {}
     obj.service_staking_state = MagicMock()
     obj.store_funding_events = MagicMock()
-    obj.read_funding_events = MagicMock(return_value={})
+    obj.read_funding_events = MagicMock(return_value=None)
     # Default slug map so per-chain dispatch in _calculate_safe_balances_value
     # treats Optimism + Base as Safe-API chains. Tests that need a different
     # configuration override this on the instance.
     obj.params.safe_api_chain_slugs = {"optimism": "oeth", "base": "base"}
     return obj
+
+
+def _funding_events_reader(obj, data):
+    """Mimic read_funding_events: load *data* into obj.funding_events, return None."""
+
+    def _read():
+        obj.funding_events = copy.deepcopy(data)
+
+    return _read
 
 
 def _drive(gen, sends=None):
@@ -124,10 +137,7 @@ class TestFetchStrategiesWithdrawalGate:
             }
         )
         obj._write_kv = _gen_none
-        obj.whitelisted_assets = {"optimism": {"0xT": "TKN"}}
-        obj.read_whitelisted_assets = MagicMock()
         obj._get_current_timestamp = lambda: 100
-        obj._track_whitelisted_assets = _gen_none
         obj.calculate_user_share_values = _gen_none
         obj._update_agent_performance_metrics = MagicMock()
         obj.wait_until_round_end = _gen_none
@@ -238,8 +248,7 @@ class TestFetchStrategiesWithdrawalGate:
                 mock_ss.return_value = MagicMock()
                 self._wire_common_path(obj)
                 obj._validate_velodrome_v2_pool_addresses = _gen_none
-                obj.update_position_amounts = _gen_none
-                obj.check_and_update_zero_liquidity_positions = MagicMock()
+                obj.reconcile_positions = _gen_none
                 obj.store_portfolio_data = MagicMock(
                     side_effect=lambda *a, **kw: call_order.append(
                         "store_portfolio_data"
@@ -601,14 +610,14 @@ class TestGetVeloTokenAddress:
         obj = _mk()
 
         obj.params.velo_token_contract_addresses = {"optimism": "0xVELO"}
-        assert obj._get_velo_token_address("optimism") == "0xVELO"
+        assert obj._get_velo_token_address("optimism", None) == "0xVELO"
 
     def test_not_found(self):
         """Test not found."""
         obj = _mk()
 
         obj.params.velo_token_contract_addresses = {}
-        assert obj._get_velo_token_address("mode") is None
+        assert obj._get_velo_token_address("mode", None) is None
 
 
 class TestIsAirdropTransfer:
@@ -868,50 +877,6 @@ class TestFetchHistoricalEthPrice:
         assert result == 1.0
 
 
-class TestGetHistoricalPriceForDate:
-    """TestGetHistoricalPriceForDate."""
-
-    def test_zero_address(self):
-        """Test zero address."""
-        obj = _mk()
-        obj._fetch_historical_eth_price = _gen_return(2500.0)
-        gen = obj._get_historical_price_for_date(
-            ZERO_ADDRESS, "ETH", "01-01-2024", "optimism"
-        )
-        result = _drive(gen)
-        assert result == 2500.0
-
-    def test_no_coingecko_id(self):
-        """Test no coingecko id."""
-        obj = _mk()
-        obj.get_coin_id_from_symbol = lambda s, c: None
-        gen = obj._get_historical_price_for_date("0xTOKEN", "FOO", "01-01-2024", "mode")
-        result = _drive(gen)
-        assert result is None
-
-    def test_with_coingecko_id(self):
-        """Test with coingecko id."""
-        obj = _mk()
-        obj.get_coin_id_from_symbol = lambda s, c: "foo-coin"
-        obj._fetch_historical_token_price = _gen_return(42.0)
-        gen = obj._get_historical_price_for_date("0xTOKEN", "FOO", "01-01-2024", "mode")
-        result = _drive(gen)
-        assert result == 42.0
-
-    def test_exception(self):
-        """Test exception."""
-        obj = _mk()
-
-        def boom(s, c):
-            """Boom."""
-            raise RuntimeError("fail")
-
-        obj.get_coin_id_from_symbol = boom
-        gen = obj._get_historical_price_for_date("0xTOKEN", "FOO", "01-01-2024", "mode")
-        result = _drive(gen)
-        assert result is None
-
-
 class TestUpdateAgentPerformanceMetrics:
     """TestUpdateAgentPerformanceMetrics."""
 
@@ -945,6 +910,53 @@ class TestUpdateAgentPerformanceMetrics:
         obj = _mk()
         obj.read_agent_performance = MagicMock(side_effect=RuntimeError("boom"))
         obj._update_agent_performance_metrics()  # no crash
+
+    @staticmethod
+    def _roi_metric(obj: Any) -> Dict[str, Any]:
+        """Run the metrics update and return the Total ROI metric."""
+        obj.read_agent_performance = MagicMock()
+        obj.update_agent_performance_timestamp = MagicMock()
+        obj.store_agent_performance = MagicMock()
+        obj._update_agent_performance_metrics()
+        (metric,) = [
+            m for m in obj.agent_performance["metrics"] if m["name"] == "Total ROI"
+        ]
+        return metric
+
+    @pytest.mark.parametrize(
+        "portfolio_data",
+        [
+            pytest.param(
+                {"portfolio_value": 0.0, "total_roi": None, "partial_roi": None},
+                id="roi keys present but never computed",
+            ),
+            pytest.param({"portfolio_value": 0.0}, id="roi keys absent"),
+            pytest.param({}, id="no portfolio at all"),
+        ],
+    )
+    def test_unknown_roi_is_rendered_as_unavailable_not_zero(
+        self, portfolio_data: Dict[str, Any]
+    ) -> None:
+        """An ROI that was never computed must not be displayed as a 0.00% return."""
+        obj = _mk()
+        obj.portfolio_data = portfolio_data
+        metric = self._roi_metric(obj)
+        assert metric["value"] == ROI_UNAVAILABLE
+        assert "0.0" not in metric["value"]
+        assert f"<b>{ROI_UNAVAILABLE}</b>" in metric["description"]
+        assert "0.0%" not in metric["description"]
+
+    def test_negative_roi_is_rendered_with_its_sign(self) -> None:
+        """A computed (here negative) ROI is rendered as-is, not clamped or zeroed."""
+        obj = _mk()
+        obj.portfolio_data = {
+            "portfolio_value": 0.0,
+            "total_roi": -5.76,
+            "partial_roi": -5.76,
+        }
+        metric = self._roi_metric(obj)
+        assert metric["value"] == "-5.76%"
+        assert "<b>-5.8%</b>" in metric["description"]
 
 
 class TestHandleBalancerPosition:
@@ -1066,6 +1078,40 @@ class TestHandleVelodromePosition:
         assert result[0]["0xVELO"] == Decimal("2.5")
         assert "CL Pool" in result[1]
         assert "VELO" in result[2].values()
+
+    @pytest.mark.parametrize(
+        "protocol, is_cl_pool, expected_details",
+        [
+            (AERO_PROTOCOL, True, "Aero CL Pool"),
+            (AERO_PROTOCOL, False, "Aero Pool"),
+            (None, True, "Velodrome CL Pool"),
+            (None, False, "Velodrome Pool"),
+            ("other", True, "Velodrome CL Pool"),
+        ],
+    )
+    def test_details_name_the_protocol(
+        self, protocol: Any, is_cl_pool: bool, expected_details: str
+    ) -> None:
+        """Aero positions are described as Aero; legacy ones as Velodrome."""
+        obj = _mk()
+        obj.params.safe_contract_addresses = {"base": "0xSafe"}
+        obj.params.velo_token_contract_addresses = {}
+        obj.params.aero_reward_token_contract_addresses = {}
+        position: Dict[str, Any] = {
+            "pool_address": "0xPool",
+            "token_id": 1,
+            "token0": "0xT0",
+            "token1": "0xT1",
+            "token0_symbol": "A",
+            "token1_symbol": "B",
+            "staked": False,
+            "is_cl_pool": is_cl_pool,
+        }
+        if protocol is not None:
+            position["protocol"] = protocol
+        obj.get_user_share_value_velodrome = _gen_return({"0xT0": Decimal(1)})
+        _, details, _ = _drive(obj._handle_velodrome_position(position, "base"))
+        assert details == expected_details
 
 
 class TestGetTickRanges:
@@ -1191,6 +1237,31 @@ class TestCalculatePositionValue:
 
 class TestUpdatePositionAmounts:
     """TestUpdatePositionAmounts."""
+
+    def test_skips_cl_positions_of_reconciled_chains(self):
+        """Velodrome CL positions on a reconciled chain are not re-read one by one."""
+        obj = _mk()
+        cl = {
+            "status": "open",
+            "dex_type": "velodrome",
+            "chain": "optimism",
+            "is_cl_pool": True,
+        }
+        v2 = {"status": "open", "dex_type": "velodrome", "chain": "optimism"}
+        other_chain_cl = dict(cl, chain="base")
+        obj.current_positions = [cl, v2, other_chain_cl]
+        obj.store_current_positions = MagicMock()
+        updated = []
+
+        def fake_update(position):
+            updated.append(position)
+            yield
+
+        obj._update_velodrome_position = fake_update
+
+        _drive(obj.update_position_amounts(skip_cl_chains=["optimism"]))
+
+        assert updated == [v2, other_chain_cl]
 
     def test_no_positions(self):
         """Test no positions."""
@@ -2218,7 +2289,7 @@ class TestCalculateCorrectedYield:
             return 18
 
         obj._get_token_decimals = fake_dec
-        obj._get_velo_token_address = lambda c: "0xVELO"
+        obj._get_velo_token_address = lambda c, position=None: "0xVELO"
         obj.get_coin_id_from_symbol = lambda s, c: "velodrome-finance"
         obj._fetch_coin_price = _gen_return(0.5)
         pos = {
@@ -3123,6 +3194,46 @@ class TestUpdateAllocationRatios:
         gen = obj._update_allocation_ratios(shares, Decimal(100), allocs)
         _drive(gen)
         assert "tick_ranges" in allocs[0]
+
+    @pytest.mark.parametrize(
+        "dex_type, protocol, expected_type",
+        [
+            ("velodrome", AERO_PROTOCOL, "aero"),
+            ("aerodrome", AERO_PROTOCOL, "aero"),
+            ("velodrome", None, "velodrome"),
+            ("aerodrome", None, "aerodrome"),
+            ("velodrome", "other", "velodrome"),
+        ],
+    )
+    def test_allocation_type_names_the_protocol(
+        self, dex_type: str, protocol: Any, expected_type: str
+    ) -> None:
+        """Aero positions report type ``aero``; legacy ones keep their dex name."""
+        obj = _mk()
+        position: Dict[str, Any] = {"pool_address": "0xP", "dex_type": dex_type}
+        if protocol is not None:
+            position["protocol"] = protocol
+        obj.current_positions = [position]
+        obj._get_tick_ranges = _gen_return([])
+        shares = [
+            (Decimal(100), dex_type, "base", "0xP", ["WETH"], 5.0, "d", "0xSafe", {})
+        ]
+        allocs: List[Dict[str, Any]] = []
+        _drive(obj._update_allocation_ratios(shares, Decimal(100), allocs))
+        assert allocs[0]["type"] == expected_type
+
+    def test_allocation_type_without_matching_position_uses_dex_mapping(
+        self,
+    ) -> None:
+        """A share with no stored position falls back to the dex_type mapping."""
+        obj = _mk()
+        obj.current_positions = []
+        shares = [
+            (Decimal(100), "velodrome", "base", "0xP", ["WETH"], 5.0, "d", "0xSafe", {})
+        ]
+        allocs: List[Dict[str, Any]] = []
+        _drive(obj._update_allocation_ratios(shares, Decimal(100), allocs))
+        assert allocs[0]["type"] == "velodrome"
 
 
 class TestCalculatePositionAmounts:
@@ -4306,128 +4417,6 @@ class TestFetchEthTransfersMode:
         assert result is True
 
 
-class TestTrackWhitelistedAssets:
-    """TestTrackWhitelistedAssets."""
-
-    def test_empty_chains(self):
-        """Test empty chains."""
-        obj = _mk()
-        obj.params.target_investment_chains = []
-        obj.store_whitelisted_assets = MagicMock()
-        gen = obj._track_whitelisted_assets()
-        _drive(gen)
-
-    def test_skip_non_target_chain(self):
-        """Test skip non target chain."""
-        obj = _mk()
-        obj.params.target_investment_chains = ["optimism"]
-        obj.store_whitelisted_assets = MagicMock()
-        obj.sleep = _gen_none
-        # Only iterate over chains that are in target chains
-        gen = obj._track_whitelisted_assets()
-        _drive(gen)
-
-    def test_price_drop(self):
-        """Test price drop."""
-        obj = _mk()
-        obj.params.target_investment_chains = ["mode"]
-        obj.whitelisted_assets = {"mode": {"0xT": "TKN"}}
-        obj.store_whitelisted_assets = MagicMock()
-        obj.sleep = _gen_none
-        # Yesterday price 100, today price 90 -> -10% drop
-        call_count = [0]
-
-        def fake_price(*a, **kw):
-            """Fake price."""
-            call_count[0] += 1
-            yield
-            return 100.0 if call_count[0] == 1 else 90.0
-
-        obj._get_historical_price_for_date = fake_price
-        gen = obj._track_whitelisted_assets()
-        _drive(gen)
-
-    def test_no_price(self):
-        """Test no price."""
-        obj = _mk()
-        obj.params.target_investment_chains = ["mode"]
-        obj.whitelisted_assets = {"mode": {"0xT": "TKN"}}
-        obj.store_whitelisted_assets = MagicMock()
-        obj.sleep = _gen_none
-        obj._get_historical_price_for_date = _gen_return(None)
-        gen = obj._track_whitelisted_assets()
-        _drive(gen)
-
-    def test_price_exception(self):
-        """Test price exception."""
-        obj = _mk()
-        obj.params.target_investment_chains = ["mode"]
-        obj.whitelisted_assets = {"mode": {"0xT": "TKN"}}
-        obj.store_whitelisted_assets = MagicMock()
-        obj.sleep = _gen_none
-
-        def boom(*a, **kw):
-            """Boom."""
-            raise RuntimeError("fail")
-            yield  # noqa
-
-        obj._get_historical_price_for_date = boom
-        gen = obj._track_whitelisted_assets()
-        _drive(gen)
-
-    def test_price_stable(self):
-        """Price stable (> -5%), no removal."""
-        obj = _mk()
-        obj.params.target_investment_chains = ["mode"]
-        obj.whitelisted_assets = {"mode": {"0xT": "TKN"}}
-        obj.store_whitelisted_assets = MagicMock()
-        obj.sleep = _gen_none
-        call_count = [0]
-
-        def fake_price(*a, **kw):
-            """Fake price."""
-            call_count[0] += 1
-            yield
-            return 100.0 if call_count[0] == 1 else 98.0  # -2%, above -5%
-
-        obj._get_historical_price_for_date = fake_price
-        fake_wa = {"mode": {"0xT": "TKN"}}
-        with patch(
-            "packages.valory.skills.liquidity_trader_abci.behaviours.fetch_strategies.WHITELISTED_ASSETS",
-            fake_wa,
-        ):
-            gen = obj._track_whitelisted_assets()
-            _drive(gen)
-        assert "0xT" in obj.whitelisted_assets["mode"]
-
-    def test_address_removal_branch(self):
-        """Cover lines 325->334, 328-329: address in whitelisted_assets removed."""
-        obj = _mk()
-        obj.params.target_investment_chains = ["mode"]
-        obj.whitelisted_assets = {"mode": {"0xT": "TKN"}}
-        obj.store_whitelisted_assets = MagicMock()
-        obj.sleep = _gen_none
-        call_count = [0]
-
-        def fake_price(*a, **kw):
-            """Fake price."""
-            call_count[0] += 1
-            yield
-            return 100.0 if call_count[0] == 1 else 80.0  # -20% drop
-
-        obj._get_historical_price_for_date = fake_price
-        # Patch the WHITELISTED_ASSETS global so the loop finds our token
-        fake_wa = {"mode": {"0xT": "TKN"}}
-        with patch(
-            "packages.valory.skills.liquidity_trader_abci.behaviours.fetch_strategies.WHITELISTED_ASSETS",
-            fake_wa,
-        ):
-            gen = obj._track_whitelisted_assets()
-            _drive(gen)
-        assert "0xT" not in obj.whitelisted_assets["mode"]
-        obj.store_whitelisted_assets.assert_called()
-
-
 class TestHavePositionsChangedClosed:
     """TestHavePositionsChangedClosed."""
 
@@ -4663,7 +4652,7 @@ class TestCalculateCorrectedYieldVeloBranches:
             return 18
 
         obj._get_token_decimals = fake_dec
-        obj._get_velo_token_address = lambda c: "0xVELO"
+        obj._get_velo_token_address = lambda c, position=None: "0xVELO"
         pos = {
             "token0": "0xT0",
             "token1": "0xT1",
@@ -4697,7 +4686,7 @@ class TestCalculateCorrectedYieldVeloBranches:
             return 18
 
         obj._get_token_decimals = fake_dec
-        obj._get_velo_token_address = lambda c: "0xVELO"
+        obj._get_velo_token_address = lambda c, position=None: "0xVELO"
         obj.get_coin_id_from_symbol = lambda s, c: "velodrome-finance"
         obj._fetch_coin_price = _gen_return(None)
         pos = {
@@ -4727,7 +4716,7 @@ class TestCalculateCorrectedYieldVeloBranches:
             return 18
 
         obj._get_token_decimals = fake_dec
-        obj._get_velo_token_address = lambda c: "0xVELO"
+        obj._get_velo_token_address = lambda c, position=None: "0xVELO"
         pos = {
             "token0": "0xT0",
             "token1": "0xT1",
@@ -4755,7 +4744,7 @@ class TestCalculateCorrectedYieldVeloBranches:
             return 18
 
         obj._get_token_decimals = fake_dec
-        obj._get_velo_token_address = lambda c: "0xVELO"
+        obj._get_velo_token_address = lambda c, position=None: "0xVELO"
         pos = {
             "token0": "0xT0",
             "token1": "0xT1",
@@ -5407,10 +5396,7 @@ class TestAsyncAct:
                 type(obj), "shared_state", new_callable=PropertyMock
             ) as mock_ss:
                 mock_ss.return_value = MagicMock()
-                obj.whitelisted_assets = {"optimism": {"0xT": "TKN"}}
-                obj.read_whitelisted_assets = MagicMock()
                 obj._get_current_timestamp = lambda: 100
-                obj._track_whitelisted_assets = _gen_none
                 obj.calculate_user_share_values = _gen_none
                 obj.store_portfolio_data = MagicMock()
                 obj._update_agent_performance_metrics = MagicMock()
@@ -5445,8 +5431,7 @@ class TestAsyncAct:
             obj.params.initial_assets = {}
 
             obj._validate_velodrome_v2_pool_addresses = _gen_none
-            obj.update_position_amounts = _gen_none
-            obj.check_and_update_zero_liquidity_positions = MagicMock()
+            obj.reconcile_positions = MagicMock(side_effect=_gen_none)
             obj._detect_and_invalidate_on_inflow = _gen_none
             obj._read_kv = _gen_return({})
             obj._write_kv = _gen_none
@@ -5456,10 +5441,7 @@ class TestAsyncAct:
             ) as mock_ss:
                 mock_ss.return_value = MagicMock()
                 obj.assets = {}
-                obj.whitelisted_assets = {}
-                obj.store_whitelisted_assets = MagicMock()
                 obj._get_current_timestamp = lambda: 100000
-                obj._track_whitelisted_assets = _gen_none
                 obj.calculate_user_share_values = _gen_none
                 obj.store_portfolio_data = MagicMock()
                 obj._update_agent_performance_metrics = MagicMock()
@@ -5470,67 +5452,7 @@ class TestAsyncAct:
                 gen = obj.async_act()
                 _drive(gen)
                 obj.set_done.assert_called_once()
-
-    def test_invalid_last_updated_timestamp(self):
-        """Cover the ValueError branch on int(last_updated)."""
-        obj = _mk()
-        bm = MagicMock()
-        bm.local.return_value.__enter__ = MagicMock(return_value=None)
-        bm.local.return_value.__exit__ = MagicMock(return_value=False)
-        bm.consensus.return_value.__enter__ = MagicMock(return_value=None)
-        bm.consensus.return_value.__exit__ = MagicMock(return_value=False)
-        obj.context.benchmark_tool.measure.return_value = bm
-        obj.context.agent_address = "0xAgent"
-        obj.current_positions = []
-
-        with patch.object(
-            type(obj), "synchronized_data", new_callable=PropertyMock
-        ) as mock_sd:
-            mock_sd.return_value = MagicMock(period_count=1)
-
-            obj.params.target_investment_chains = ["optimism"]
-            obj.params.safe_contract_addresses = {"optimism": "0xSafe"}
-            obj.params.available_strategies = {}
-
-            obj._get_native_balance = _gen_return(1.0)
-            obj._detect_and_invalidate_on_inflow = _gen_none
-            obj._read_investing_paused = _gen_return(False)
-
-            read_call = [0]
-
-            def fake_read(*a, **kw):
-                """Fake read."""
-                read_call[0] += 1
-                yield
-                if read_call[0] == 1:
-                    return {
-                        "selected_protocols": json.dumps(["uniswapV3"]),
-                        "trading_type": "balanced",
-                    }
-                elif read_call[0] == 2:
-                    return {"last_whitelisted_updated": "bad-timestamp"}
-                return {}
-
-            obj._read_kv = fake_read
-            obj._write_kv = _gen_none
-
-            with patch.object(
-                type(obj), "shared_state", new_callable=PropertyMock
-            ) as mock_ss:
-                mock_ss.return_value = MagicMock()
-                obj.whitelisted_assets = {"optimism": {}}
-                obj.read_whitelisted_assets = MagicMock()
-                obj._get_current_timestamp = lambda: 100
-                obj._track_whitelisted_assets = _gen_none
-                obj.calculate_user_share_values = _gen_none
-                obj.store_portfolio_data = MagicMock()
-                obj._update_agent_performance_metrics = MagicMock()
-                obj.send_a2a_transaction = _gen_none
-                obj.wait_until_round_end = _gen_none
-                obj.set_done = MagicMock()
-
-                gen = obj.async_act()
-                _drive(gen)
+                obj.reconcile_positions.assert_called_once_with()
 
     def test_inflow_detector_runs_only_for_safe_api_chains(self):
         """Pin the per-cycle inflow-detect hoist to ``safe_api_chain_slugs``.
@@ -5606,10 +5528,7 @@ class TestAsyncAct:
                 type(obj), "shared_state", new_callable=PropertyMock
             ) as mock_ss:
                 mock_ss.return_value = MagicMock()
-                obj.whitelisted_assets = {"optimism": {"0xT": "TKN"}}
-                obj.read_whitelisted_assets = MagicMock()
                 obj._get_current_timestamp = lambda: 100
-                obj._track_whitelisted_assets = _gen_none
                 obj.calculate_user_share_values = _gen_none
                 obj.store_portfolio_data = MagicMock()
                 obj._update_agent_performance_metrics = MagicMock()
@@ -5913,7 +5832,7 @@ class TestFetchAllTransfersUntilDateMode:
     def test_success(self):
         """Test success."""
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
         obj._fetch_token_transfers_mode = _gen_return(True)
         obj._fetch_eth_transfers_mode = MagicMock(return_value=True)
@@ -5928,7 +5847,7 @@ class TestFetchAllTransfersUntilDateMode:
         """Test token fetch fails."""
         obj = _mk()
         obj.funding_events = {"mode": {"2025-01-01": []}}
-        obj.read_funding_events = lambda: obj.funding_events
+        obj.read_funding_events = MagicMock(return_value=None)
         obj.store_funding_events = MagicMock()
         obj._fetch_token_transfers_mode = _gen_return(False)
         obj._fetch_eth_transfers_mode = MagicMock(return_value=True)
@@ -5942,7 +5861,9 @@ class TestFetchAllTransfersUntilDateMode:
     def test_backward_compat(self):
         """Test backward compat."""
         obj = _mk()
-        obj.read_funding_events = lambda: {"mode": {"2025-01-01": [{"type": "eth"}]}}
+        obj.read_funding_events = _funding_events_reader(
+            obj, {"mode": {"2025-01-01": [{"type": "eth"}]}}
+        )
         obj.store_funding_events = MagicMock()
         obj._fetch_token_transfers_mode = _gen_return(True)
         obj._fetch_eth_transfers_mode = MagicMock(return_value=True)
@@ -5956,7 +5877,7 @@ class TestFetchAllTransfersUntilDateMode:
     def test_exception(self):
         """Test exception."""
         obj = _mk()
-        obj.read_funding_events = lambda: {"mode": {}}
+        obj.read_funding_events = _funding_events_reader(obj, {"mode": {}})
         obj.store_funding_events = MagicMock()
 
         def bad(*a, **kw):
@@ -5979,7 +5900,7 @@ class TestFetchAllTransfersUntilDateOptimism:
     def test_success(self):
         """Test success."""
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
         obj._fetch_optimism_transfers_safeglobal = _gen_none
         assert isinstance(
@@ -5990,7 +5911,7 @@ class TestFetchAllTransfersUntilDateOptimism:
     def test_exception(self):
         """Test exception."""
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
 
         def boom(*a, **kw):
             """Boom."""
@@ -6016,7 +5937,7 @@ class TestFetchAllTransfersUntilDateBase:
     def test_success(self):
         """Successful fetch returns a dict of date -> transfers."""
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
 
         def fake_safeglobal(
@@ -6044,7 +5965,7 @@ class TestFetchAllTransfersUntilDateBase:
         """
         obj = _mk()
         prior = {"2025-01-01": [{"transfer_id": "x"}]}
-        obj.read_funding_events = lambda: {"base": prior}
+        obj.read_funding_events = _funding_events_reader(obj, {"base": prior})
         obj.store_funding_events = MagicMock()
 
         def failing_safeglobal(
@@ -6066,7 +5987,7 @@ class TestFetchAllTransfersUntilDateBase:
     def test_exception(self):
         """An exception inside the safeglobal call returns an empty dict."""
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
 
         def boom(*a, **kw):
             """Boom."""
@@ -7874,7 +7795,9 @@ class TestFetchAllTransfersDateMerge:
     def test_mode_merge_new_dates(self):
         """Line 3192: new date in existing_mode_data."""
         obj = _mk()
-        obj.read_funding_events = lambda: {"mode": {"2024-01-01": [{"x": 1}]}}
+        obj.read_funding_events = _funding_events_reader(
+            obj, {"mode": {"2024-01-01": [{"x": 1}]}}
+        )
         obj.store_funding_events = MagicMock()
 
         # Token transfers succeed and add a new date
@@ -7894,9 +7817,9 @@ class TestFetchAllTransfersDateMerge:
         obj = _mk()
         # Persisted entry carries transfer_id so it survives the legacy
         # migration on load.
-        obj.read_funding_events = lambda: {
-            "optimism": {"2024-01-01": [{"transfer_id": "tid-old", "y": 1}]}
-        }
+        obj.read_funding_events = _funding_events_reader(
+            obj, {"optimism": {"2024-01-01": [{"transfer_id": "tid-old", "y": 1}]}}
+        )
         obj.store_funding_events = MagicMock()
 
         # _fetch_optimism_transfers_safeglobal adds a new date and signals success
@@ -7915,7 +7838,7 @@ class TestFetchAllTransfersDateMerge:
     def test_optimism_empty_funding_events(self):
         """Empty disk state returns an empty dict without crashing."""
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
 
         def sfg(*a, **kw):
@@ -7932,7 +7855,9 @@ class TestFetchAllTransfersDateMerge:
         obj = _mk()
         # Disk has a legacy entry without transfer_id — exactly the shape
         # the migration would strip.
-        obj.read_funding_events = lambda: {"optimism": {"2024-01-01": [{"y": 1}]}}
+        obj.read_funding_events = _funding_events_reader(
+            obj, {"optimism": {"2024-01-01": [{"y": 1}]}}
+        )
         obj.store_funding_events = MagicMock()
 
         def sfg(*a, **kw):
@@ -8219,6 +8144,91 @@ class TestCollectSeenTransferIdsHelper:
         assert _collect_seen_transfer_ids(data) == {"ok"}
 
 
+class TestFundingEventsFileRoundTrip:
+    """Transfer fetchers keep every key of the real funding_events file."""
+
+    INCOMING = {"2026-06-25": [{"transfer_id": "tid-in-old", "amount": 16.0}]}
+    WITHDRAWALS = {"2026-07-01": [{"transfer_id": "tid-out-old", "amount": 5.0}]}
+
+    @staticmethod
+    def _obj(tmp_path: Any, on_disk: Dict) -> Any:
+        obj = _mk()
+        del obj.read_funding_events
+        del obj.store_funding_events
+        path = tmp_path / "funding_events.json"
+        path.write_text(json.dumps(on_disk))
+        obj.funding_events_filepath = str(path)
+        return obj
+
+    @staticmethod
+    def _on_disk(obj: Any) -> Dict:
+        with open(obj.funding_events_filepath) as file:
+            return json.load(file)
+
+    def test_incoming_fetch_keeps_withdrawals_and_prior_rows(self, tmp_path):
+        """A successful incoming fetch appends to the file instead of replacing it."""
+        obj = self._obj(
+            tmp_path, {"base": self.INCOMING, "base_withdrawals": self.WITHDRAWALS}
+        )
+        new_row = {"transfer_id": "tid-in-new", "amount": 1.0}
+
+        def sfg(address, end_date, all_transfers_by_date, existing_data, chain):
+            all_transfers_by_date["2026-10-28"] = [new_row]
+            yield
+            return True
+
+        obj._fetch_optimism_transfers_safeglobal = sfg
+        _drive(
+            obj._fetch_all_transfers_until_date_optimism(
+                "0xA", "2026-10-28", chain="base"
+            )
+        )
+
+        assert self._on_disk(obj) == {
+            "base": {**self.INCOMING, "2026-10-28": [new_row]},
+            "base_withdrawals": self.WITHDRAWALS,
+        }
+
+    def test_withdrawal_fetch_keeps_incoming(self, tmp_path):
+        """A successful withdrawals fetch keeps the incoming funding history."""
+        obj = self._obj(tmp_path, {"base": self.INCOMING})
+        obj._request_with_retries = _gen_return((True, {"results": [], "next": None}))
+        obj.context.coingecko = MagicMock()
+        obj.params.sleep_time = 1
+
+        _drive(obj._track_erc20_transfers_optimism("0xA", 1793232000, chain="base"))
+
+        assert self._on_disk(obj) == {"base": self.INCOMING, "base_withdrawals": {}}
+
+    def test_mode_fetch_keeps_other_keys(self, tmp_path):
+        """A Mode fetch adds its new date and keeps every other key."""
+        mode_row = {"transfer_id": "tid-mode-old", "type": "token", "amount": 2.0}
+        obj = self._obj(
+            tmp_path,
+            {
+                "mode": {"2026-06-20": [mode_row]},
+                "optimism": self.INCOMING,
+                "optimism_withdrawals": self.WITHDRAWALS,
+            },
+        )
+        new_row = {"transfer_id": "tid-mode-new", "type": "token", "amount": 1.0}
+
+        def token_transfers(address, end_datetime, all_transfers_by_date, fetch_all):
+            all_transfers_by_date["2026-10-28"].append(new_row)
+            yield
+            return True
+
+        obj._fetch_token_transfers_mode = token_transfers
+        obj._fetch_eth_transfers_mode = MagicMock(return_value=True)
+        _drive(obj._fetch_all_transfers_until_date_mode("0xA", "2026-10-28", False))
+
+        assert self._on_disk(obj) == {
+            "mode": {"2026-06-20": [mode_row], "2026-10-28": [new_row]},
+            "optimism": self.INCOMING,
+            "optimism_withdrawals": self.WITHDRAWALS,
+        }
+
+
 class TestErc20OptimismWithdrawalCache:
     """Withdrawal fetcher persistence and early-stop (PR 1.1 + 1.2)."""
 
@@ -8240,7 +8250,7 @@ class TestErc20OptimismWithdrawalCache:
     def test_cold_start_persists_withdrawals_under_new_key(self):
         """First run with empty cache persists under optimism_withdrawals."""
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         store = MagicMock()
         obj.store_funding_events = store
         obj.funding_events = {}
@@ -8265,20 +8275,23 @@ class TestErc20OptimismWithdrawalCache:
     def test_warm_start_early_stops_after_one_page(self):
         """Loop breaks after page 1 when persisted transferIds match API."""
         obj = _mk()
-        obj.read_funding_events = lambda: {
-            "optimism_withdrawals": {
-                "2024-01-01": [
-                    {
-                        "transfer_id": "tid-1",
-                        "from_address": "0xAddr",
-                        "to_address": "0xR",
-                        "amount": 1.0,
-                        "tx_hash": "0xH-tid-1",
-                        "type": "token",
-                    }
-                ]
-            }
-        }
+        obj.read_funding_events = _funding_events_reader(
+            obj,
+            {
+                "optimism_withdrawals": {
+                    "2024-01-01": [
+                        {
+                            "transfer_id": "tid-1",
+                            "from_address": "0xAddr",
+                            "to_address": "0xR",
+                            "amount": 1.0,
+                            "tx_hash": "0xH-tid-1",
+                            "type": "token",
+                        }
+                    ]
+                }
+            },
+        )
         obj.store_funding_events = MagicMock()
         obj.funding_events = {}
 
@@ -8307,18 +8320,21 @@ class TestErc20OptimismWithdrawalCache:
     def test_same_day_topup_with_new_transfer_id_lands(self):
         """Same-day top-up with a new transferId is merged, not dropped."""
         obj = _mk()
-        obj.read_funding_events = lambda: {
-            "optimism_withdrawals": {
-                "2024-01-01": [
-                    {
-                        "transfer_id": "tid-morning",
-                        "from_address": "0xAddr",
-                        "amount": 5.0,
-                        "type": "token",
-                    }
-                ]
-            }
-        }
+        obj.read_funding_events = _funding_events_reader(
+            obj,
+            {
+                "optimism_withdrawals": {
+                    "2024-01-01": [
+                        {
+                            "transfer_id": "tid-morning",
+                            "from_address": "0xAddr",
+                            "amount": 5.0,
+                            "type": "token",
+                        }
+                    ]
+                }
+            },
+        )
         obj.store_funding_events = MagicMock()
         obj.funding_events = {}
 
@@ -8455,8 +8471,8 @@ class TestCalculateWithdrawalsValueTtlCache:
         assert "total_withdrawals_optimism" in writes
         assert "last_withdrawals_calculated_timestamp_optimism" in writes
 
-    def test_fetcher_failure_skips_kv_write(self):
-        """Fetcher returning None must skip the kv TTL cache write."""
+    def test_fetcher_failure_serves_cached_total_and_skips_kv_write(self):
+        """Fetcher returning None serves the cached total without a kv write."""
         from datetime import timedelta
 
         obj = _mk()
@@ -8485,10 +8501,10 @@ class TestCalculateWithdrawalsValueTtlCache:
         obj._get_current_timestamp = lambda: 1704067200
 
         result = _drive(obj.calculate_withdrawals_value())
-        # Aggregator surfaces None for any chain whose fetcher fails so the
-        # caller preserves the last-known ROI rather than treating the
-        # transient blip as zero withdrawals.
-        assert result is None
+        # The expired cached total is still the best-known cumulative
+        # figure, so it is served rather than treating the transient blip
+        # as zero withdrawals.
+        assert result == Decimal("5.0")
         # Critical: no kv write on failure so the next cycle retries.
         assert writes == {}
 
@@ -8520,7 +8536,7 @@ class TestErc20OptimismFailureModes:
         Instead the function must return None and skip persistence.
         """
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
         obj.funding_events = {}
 
@@ -8552,13 +8568,16 @@ class TestErc20OptimismFailureModes:
     def test_eligible_only_early_stop_with_mixed_page(self):
         """Mixed-traffic page still trips early-stop when every eligible is seen."""
         obj = _mk()
-        obj.read_funding_events = lambda: {
-            "optimism_withdrawals": {
-                "2024-01-01": [
-                    {"transfer_id": "tid-seen"},
-                ]
-            }
-        }
+        obj.read_funding_events = _funding_events_reader(
+            obj,
+            {
+                "optimism_withdrawals": {
+                    "2024-01-01": [
+                        {"transfer_id": "tid-seen"},
+                    ]
+                }
+            },
+        )
         obj.store_funding_events = MagicMock()
         obj.funding_events = {}
 
@@ -8610,13 +8629,16 @@ class TestErc20OptimismFailureModes:
         outgoing tokens.
         """
         obj = _mk()
-        obj.read_funding_events = lambda: {
-            "optimism_withdrawals": {
-                "2024-01-01": [
-                    {"transfer_id": "tid-usdc-seen"},
-                ]
-            }
-        }
+        obj.read_funding_events = _funding_events_reader(
+            obj,
+            {
+                "optimism_withdrawals": {
+                    "2024-01-01": [
+                        {"transfer_id": "tid-usdc-seen"},
+                    ]
+                }
+            },
+        )
         obj.store_funding_events = MagicMock()
         obj.funding_events = {}
 
@@ -8732,7 +8754,7 @@ class TestProxySafePagination:
         stays inside the configured proxy URL end-to-end.
         """
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
         obj.funding_events = {}
         obj.params.safe_api_url = "https://safe-proxy.example.com"
@@ -8787,7 +8809,7 @@ class TestProxySafePagination:
         )
 
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
         obj.funding_events = {}
         obj.params.safe_api_url = "https://safe-proxy.example.com"
@@ -8827,7 +8849,7 @@ class TestProxySafePagination:
         URL; asserts the second request stays on the configured proxy URL.
         """
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
         obj.funding_events = {}
         obj.params.safe_api_url = "https://safe-proxy.example.com"
@@ -8884,7 +8906,7 @@ class TestProxySafePagination:
         )
 
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
         obj.funding_events = {}
         obj.params.safe_api_url = "https://safe-proxy.example.com"
@@ -8930,7 +8952,7 @@ class TestProxySafePagination:
         page 2 fetches starting at offset=50, not offset=100.
         """
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
         obj.funding_events = {}
         obj.params.safe_api_url = "https://safe-proxy.example.com"
@@ -8987,7 +9009,7 @@ class TestProxySafePagination:
         is too small to differentiate ``len(transfers)`` from a literal 1).
         """
         obj = _mk()
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
         obj.funding_events = {}
         obj.params.safe_api_url = "https://safe-proxy.example.com"
@@ -9896,7 +9918,7 @@ class TestDirectReadWs1EdgeCoverage:
         o = self._obj()
         o._request_with_retries = _gen_return((True, {"results": [td], "next": None}))
         o.funding_events = {}
-        o.read_funding_events = lambda: {}
+        o.read_funding_events = _funding_events_reader(o, {})
         o.store_funding_events = MagicMock()
         _drive(o._track_erc20_transfers_optimism("0xS", 1704067200))
         # Persisted with an empty transfer_id (no dedup-set entry).
@@ -10106,17 +10128,17 @@ class TestGetVeloFamilyRewardSymbol:
     def test_base_returns_aero(self):
         """Aerodrome on Base distributes AERO."""
         obj = _mk()
-        assert obj._get_velo_family_reward_symbol(Chain.BASE.value) == "AERO"
+        assert obj._get_velo_family_reward_symbol(Chain.BASE.value, None) == "AERO"
 
     def test_optimism_returns_velo(self):
         """Velodrome on Optimism distributes VELO."""
         obj = _mk()
-        assert obj._get_velo_family_reward_symbol(Chain.OPTIMISM.value) == "VELO"
+        assert obj._get_velo_family_reward_symbol(Chain.OPTIMISM.value, None) == "VELO"
 
     def test_mode_returns_velo(self):
         """Velodrome on Mode distributes VELO."""
         obj = _mk()
-        assert obj._get_velo_family_reward_symbol(Chain.MODE.value) == "VELO"
+        assert obj._get_velo_family_reward_symbol(Chain.MODE.value, None) == "VELO"
 
 
 class TestShouldIncludeTransferOptimismChain:
@@ -10408,7 +10430,7 @@ class TestTrackErc20TransfersBaseRouting:
         """
         obj = _mk()
         obj.funding_events = {}
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
         td = {
             "executionDate": "2024-02-01T00:00:00Z",
@@ -10435,7 +10457,7 @@ class TestTrackErc20TransfersBaseRouting:
         """
         obj = _mk()
         obj.funding_events = {}
-        obj.read_funding_events = lambda: {}
+        obj.read_funding_events = _funding_events_reader(obj, {})
         obj.store_funding_events = MagicMock()
         obj.params.safe_api_url = "https://safe.api"
         obj.params.safe_api_chain_slugs = {"optimism": "oeth", "base": "base"}
@@ -10673,38 +10695,319 @@ class TestCalculateWithdrawalsValueMultiChainSum:
         assert _drive(obj.calculate_withdrawals_value()) is None
 
 
-class TestCreatePortfolioDataSkipsRoiWhenWithdrawalsNone:
-    """When withdrawals can't be fetched, ROI must be skipped, not zeroed."""
+SAMPLE_INITIAL_INVESTMENT = 17.0
+SAMPLE_WITHDRAWALS = Decimal("16.02")
+# (0 + 16.02) / 17 - 1 = -5.7647..., rounded to two decimals.
+SAMPLE_ROI_AFTER_WITHDRAWAL = -5.76
+STALE_ROI = 99.0
+# Two days before the fixed test clock: expired for the TTL, but still a
+# timestamp written by a successful fetch rather than the post-tx reset.
+TEST_NOW_TS = 1704067200
+EXPIRED_WITHDRAWALS_TS = str(TEST_NOW_TS - 2 * 24 * 3600)
+# ``_invalidate_caches_after_tx`` writes this after every settled tx.
+RESET_WITHDRAWALS_TS = "0"
+PREVIOUS_SNAPSHOT: Dict[str, Any] = {
+    "portfolio_value": 0.0,
+    "total_roi": SAMPLE_ROI_AFTER_WITHDRAWAL,
+    "partial_roi": SAMPLE_ROI_AFTER_WITHDRAWAL,
+    "value_in_withdrawals": float(SAMPLE_WITHDRAWALS),
+}
 
-    def test_withdrawals_none_yields_roi_none(self):
-        """A None withdrawals_value leaves total_roi and partial_roi at None.
 
-        Without this branch, the ROI math would treat the missing
-        withdrawals as ``Decimal(0)`` and overstate the cycle's Total
-        ROI by the amount of any pending withdrawals.
+def _build_portfolio(obj: Any, withdrawals_value: Any, **overrides: Any) -> Dict:
+    """Run the real portfolio builder with an empty Safe and no positions."""
+    obj.params.target_investment_chains = ["optimism"]
+    obj.params.safe_contract_addresses = {"optimism": "0xSafe"}
+    obj._get_current_timestamp = lambda: 1000
+    kwargs: Dict[str, Any] = dict(
+        total_pools_value=Decimal("0"),
+        total_safe_value=Decimal("0"),
+        staking_rewards_value=Decimal("0"),
+        airdrop_rewards_value=Decimal("0"),
+        withdrawals_value=withdrawals_value,
+        initial_investment=SAMPLE_INITIAL_INVESTMENT,
+        volume=0.0,
+        allocations=[],
+        portfolio_breakdown=[],
+    )
+    kwargs.update(overrides)
+    result = obj._create_portfolio_data(**kwargs)
+    assert result is not None
+    return result
+
+
+class TestCreatePortfolioDataRoiWhenWithdrawalsNone:
+    """A failed withdrawals fetch keeps the last-known ROI on display."""
+
+    def test_previous_roi_is_carried_forward(self) -> None:
+        """The previous snapshot's ROI figures survive a cycle with no withdrawals data.
+
+        Writing ``None`` here is what turned a transient fetch failure into
+        a displayed 0.00% return.
         """
         obj = _mk()
-        obj.params.target_investment_chains = ["optimism"]
-        obj.params.safe_contract_addresses = {"optimism": "0xSafe"}
-        obj._get_current_timestamp = lambda: 1000
+        obj.portfolio_data = dict(PREVIOUS_SNAPSHOT)
 
-        result = obj._create_portfolio_data(
-            Decimal("100"),  # total_pools_value
-            Decimal("50"),  # total_safe_value
-            Decimal("5"),  # staking_rewards_value
-            Decimal("2"),  # airdrop_rewards_value
-            None,  # withdrawals_value — fetch failed this cycle
-            200.0,  # initial_investment
-            300.0,  # volume
-            [],
-            [],
-        )
-        assert result is not None
+        result = _build_portfolio(obj, withdrawals_value=None)
+
+        assert result["total_roi"] == SAMPLE_ROI_AFTER_WITHDRAWAL
+        assert result["partial_roi"] == SAMPLE_ROI_AFTER_WITHDRAWAL
+        assert result["value_in_withdrawals"] == float(SAMPLE_WITHDRAWALS)
+
+    def test_previous_roi_is_carried_forward_even_without_investment(self) -> None:
+        """Carry-forward does not depend on the initial investment being known."""
+        obj = _mk()
+        obj.portfolio_data = dict(PREVIOUS_SNAPSHOT)
+
+        result = _build_portfolio(obj, withdrawals_value=None, initial_investment=None)
+
+        assert result["total_roi"] == SAMPLE_ROI_AFTER_WITHDRAWAL
+        assert result["partial_roi"] == SAMPLE_ROI_AFTER_WITHDRAWAL
+
+    @pytest.mark.parametrize(
+        "previous",
+        [
+            pytest.param({}, id="no previous snapshot"),
+            pytest.param(
+                {"portfolio_value": 1.0, "total_roi": None, "partial_roi": None},
+                id="previous snapshot never had an ROI",
+            ),
+        ],
+    )
+    def test_no_previous_roi_stays_none(self, previous: Dict[str, Any]) -> None:
+        """With nothing to carry forward, the ROI fields are None, never zero."""
+        obj = _mk()
+        obj.portfolio_data = previous
+
+        result = _build_portfolio(obj, withdrawals_value=None)
+
         assert result["total_roi"] is None
         assert result["partial_roi"] is None
-        # ``value_in_withdrawals`` is serialised as None so downstream
-        # consumers can distinguish "no withdrawals fetched" from "0".
         assert result["value_in_withdrawals"] is None
+
+    def test_fresh_withdrawals_replace_previous_roi(self) -> None:
+        """A successful fetch recomputes the ROI instead of keeping the old one."""
+        obj = _mk()
+        obj.portfolio_data = {**PREVIOUS_SNAPSHOT, "total_roi": STALE_ROI}
+
+        result = _build_portfolio(obj, withdrawals_value=SAMPLE_WITHDRAWALS)
+
+        assert result["total_roi"] == SAMPLE_ROI_AFTER_WITHDRAWAL
+        assert result["partial_roi"] == SAMPLE_ROI_AFTER_WITHDRAWAL
+        assert result["value_in_withdrawals"] == float(SAMPLE_WITHDRAWALS)
+
+    def test_zero_withdrawals_recompute_rather_than_carry_forward(self) -> None:
+        """``Decimal(0)`` is a determined value and must drive a fresh computation.
+
+        An empty Safe that never withdrew anything has an ROI of -100%;
+        confusing that zero with a failed fetch would freeze the stale
+        figure on screen forever.
+        """
+        obj = _mk()
+        obj.portfolio_data = {**PREVIOUS_SNAPSHOT, "total_roi": STALE_ROI}
+
+        result = _build_portfolio(obj, withdrawals_value=Decimal("0"))
+
+        assert result["total_roi"] == -100.0
+        assert result["partial_roi"] == -100.0
+        assert result["value_in_withdrawals"] == 0.0
+
+
+class TestChainWithdrawalValueCachedFallback:
+    """When the live fetch fails, the persisted cumulative total is served."""
+
+    @staticmethod
+    def _wire(
+        obj: Any,
+        kv_state: Dict[str, str],
+        withdrawals_ts: str = EXPIRED_WITHDRAWALS_TS,
+    ) -> Dict[str, str]:
+        """Point one Optimism Safe at a failing fetcher over the given kv state."""
+        kv_state = {
+            "last_withdrawals_calculated_timestamp_optimism": withdrawals_ts,
+            **kv_state,
+        }
+        obj.params.target_investment_chains = ["optimism"]
+        obj.params.safe_contract_addresses = {"optimism": "0xSafe"}
+        obj._get_current_timestamp = lambda: TEST_NOW_TS
+        obj._track_erc20_transfers_optimism = _gen_return(None)
+
+        def fake_read_kv(keys, **kwargs):  # type: ignore[no-untyped-def]
+            yield
+            return {key: kv_state.get(key) for key in keys}
+
+        writes: Dict[str, str] = {}
+
+        def fake_write_kv(data):  # type: ignore[no-untyped-def]
+            writes.update(data)
+            yield
+            return True
+
+        obj._read_kv = fake_read_kv
+        obj._write_kv = fake_write_kv
+        return writes
+
+    def test_cached_total_is_served_without_refreshing_the_cache(self) -> None:
+        """The stale total is returned and the kv timestamp is not touched."""
+        obj = _mk()
+        writes = self._wire(
+            obj, {"total_withdrawals_optimism": str(SAMPLE_WITHDRAWALS)}
+        )
+
+        assert _drive(obj.calculate_withdrawals_value()) == SAMPLE_WITHDRAWALS
+        assert writes == {}
+
+    def test_cached_zero_is_a_value_not_a_miss(self) -> None:
+        """A persisted ``0`` total is served as zero, not treated as missing."""
+        obj = _mk()
+        self._wire(obj, {"total_withdrawals_optimism": "0"})
+
+        assert _drive(obj.calculate_withdrawals_value()) == Decimal("0")
+
+    @pytest.mark.parametrize(
+        "kv_state",
+        [
+            pytest.param({}, id="never cached"),
+            pytest.param({"total_withdrawals_optimism": "garbage"}, id="unparseable"),
+        ],
+    )
+    def test_no_usable_cached_total_surfaces_none(
+        self, kv_state: Dict[str, str]
+    ) -> None:
+        """Without a usable cached total the failure propagates as None."""
+        obj = _mk()
+        writes = self._wire(obj, kv_state)
+
+        assert _drive(obj.calculate_withdrawals_value()) is None
+        assert writes == {}
+
+    @pytest.mark.parametrize(
+        "withdrawals_ts",
+        [
+            pytest.param(RESET_WITHDRAWALS_TS, id="reset by a settled tx"),
+            pytest.param("", id="empty"),
+            pytest.param("not-a-number", id="unparseable"),
+        ],
+    )
+    def test_cached_total_is_not_served_once_a_tx_reset_the_timestamp(
+        self, withdrawals_ts: str
+    ) -> None:
+        """A total persisted before the last settled tx is not served as a fallback."""
+        obj = _mk()
+        writes = self._wire(
+            obj,
+            {"total_withdrawals_optimism": str(SAMPLE_WITHDRAWALS)},
+            withdrawals_ts=withdrawals_ts,
+        )
+
+        assert _drive(obj.calculate_withdrawals_value()) is None
+        assert writes == {}
+
+
+class TestUserShareValuesRoiAcrossWithdrawalsOutage:
+    """End-to-end: the real withdrawals fetch feeds the real portfolio builder.
+
+    Only the Safe transaction service (``_track_erc20_transfers_optimism``)
+    and the kv store are stubbed; aggregation, cache fallback and the ROI
+    arithmetic run for real.
+    """
+
+    @staticmethod
+    def _wire(obj: Any, kv_state: Dict[str, str], transfers: Any) -> None:
+        """Set up an empty Safe funded with ``SAMPLE_INITIAL_INVESTMENT``."""
+        obj.params.target_investment_chains = ["optimism"]
+        obj.params.safe_contract_addresses = {"optimism": "0xSafe"}
+        obj._get_current_timestamp = lambda: TEST_NOW_TS
+        obj.current_positions = []
+        obj.store_current_positions = MagicMock()
+        obj._calculate_safe_balances_value = _gen_return(Decimal("0"))
+        obj.calculate_stakig_rewards_value = _gen_return(Decimal("0"))
+        obj.calculate_airdrop_rewards_value = _gen_return(Decimal("0"))
+        obj._update_portfolio_metrics = _gen_none
+        obj.calculate_initial_investment_value_from_funding_events = _gen_return(
+            SAMPLE_INITIAL_INVESTMENT
+        )
+        obj._calculate_total_volume = _gen_return(0.0)
+        obj._track_erc20_transfers_optimism = _gen_return(transfers)
+
+        def fake_read_kv(keys, **kwargs):  # type: ignore[no-untyped-def]
+            yield
+            return {key: kv_state.get(key) for key in keys}
+
+        obj._read_kv = fake_read_kv
+        obj._write_kv = _gen_return(True)
+
+    def test_fetch_failure_without_cache_keeps_previous_roi(self) -> None:
+        """Outage + no cached total: the previous cycle's ROI is kept."""
+        obj = _mk()
+        obj.portfolio_data = dict(PREVIOUS_SNAPSHOT)
+        self._wire(obj, kv_state={}, transfers=None)
+
+        _drive(obj.calculate_user_share_values())
+
+        assert obj.portfolio_data["total_roi"] == SAMPLE_ROI_AFTER_WITHDRAWAL
+        assert obj.portfolio_data["value_in_withdrawals"] == float(SAMPLE_WITHDRAWALS)
+
+    def test_fetch_failure_with_cache_recomputes_from_cached_total(self) -> None:
+        """Outage + cached total: ROI is recomputed from the cached withdrawals."""
+        obj = _mk()
+        obj.portfolio_data = {**PREVIOUS_SNAPSHOT, "total_roi": STALE_ROI}
+        self._wire(
+            obj,
+            kv_state={
+                "last_withdrawals_calculated_timestamp_optimism": EXPIRED_WITHDRAWALS_TS,
+                "total_withdrawals_optimism": str(SAMPLE_WITHDRAWALS),
+            },
+            transfers=None,
+        )
+
+        _drive(obj.calculate_user_share_values())
+
+        assert obj.portfolio_data["total_roi"] == SAMPLE_ROI_AFTER_WITHDRAWAL
+        assert obj.portfolio_data["value_in_withdrawals"] == float(SAMPLE_WITHDRAWALS)
+
+    def test_fetch_failure_after_a_settled_tx_keeps_previous_roi(self) -> None:
+        """Outage right after a settled tx: the previous ROI is kept.
+
+        The cached total predates the tx, so recomputing from it would
+        pair a post-tx portfolio value with pre-tx withdrawals.
+        """
+        obj = _mk()
+        obj.portfolio_data = {
+            **PREVIOUS_SNAPSHOT,
+            "total_roi": STALE_ROI,
+            "partial_roi": STALE_ROI,
+            "value_in_withdrawals": 0.0,
+        }
+        self._wire(
+            obj,
+            kv_state={
+                "last_withdrawals_calculated_timestamp_optimism": RESET_WITHDRAWALS_TS,
+                "total_withdrawals_optimism": str(SAMPLE_WITHDRAWALS),
+            },
+            transfers=None,
+        )
+
+        _drive(obj.calculate_user_share_values())
+
+        assert obj.portfolio_data["total_roi"] == STALE_ROI
+        assert obj.portfolio_data["partial_roi"] == STALE_ROI
+        assert obj.portfolio_data["value_in_withdrawals"] == 0.0
+
+    def test_empty_safe_with_no_outflows_computes_roi(self) -> None:
+        """A live fetch that finds no outgoing transfers yields a computed ROI.
+
+        Zero withdrawals is a real answer: the stale figure must be
+        replaced, not carried forward as if the fetch had failed.
+        """
+        obj = _mk()
+        obj.portfolio_data = {**PREVIOUS_SNAPSHOT, "total_roi": STALE_ROI}
+        self._wire(obj, kv_state={}, transfers={"outgoing": {}})
+
+        _drive(obj.calculate_user_share_values())
+
+        assert obj.portfolio_data["total_roi"] == -100.0
+        assert obj.portfolio_data["value_in_withdrawals"] == 0.0
 
 
 class TestUpdatePositionPreservesYieldOnPriceMiss:

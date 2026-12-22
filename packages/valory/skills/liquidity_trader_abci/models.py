@@ -25,7 +25,7 @@ import threading
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from time import time
+from time import monotonic, time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import requests
@@ -33,6 +33,13 @@ from aea.skills.base import Model, SkillContext
 from eth_account import Account
 
 from packages.valory.connections.x402.clients.mech import mech_requests
+from packages.valory.connections.x402.clients.mech_standard import (
+    FACILITATOR_MECHS,
+    MechStandardRouteUnavailableError,
+    TOOL_COINGECKO,
+    default_limit,
+    mech_standard_requests,
+)
 from packages.valory.connections.x402.clients.requests import x402_requests
 from packages.valory.skills.abstract_round_abci.models import (
     BaseParams,
@@ -60,6 +67,8 @@ MINUTE_UNIX = 60
 # retry sequence every FSM round.
 CIRCUIT_BREAKER_FAILURE_THRESHOLD = 5
 CIRCUIT_BREAKER_RECOVERY_SECONDS = 60.0
+# How long mech calls use /mech/coingecko after the standard route answered 404.
+STANDARD_ROUTE_RETRY_SECS = 3600.0
 
 
 class CircuitBreakerState(Enum):
@@ -184,6 +193,8 @@ class SharedState(BaseSharedState):
         # Shared price cache passed to strategies via kwargs
         self.strategy_coingecko_price_cache: Dict[str, Any] = {}
         self.strategy_state_restored: bool = False
+        # When each "<chain>:<token>" was last given to the non-whitelisted sweep.
+        self.sweep_attempt_timestamps: Dict[str, float] = {}
         # Per-endpoint circuit breakers for external dependencies.
         self._endpoint_breakers: Dict[str, EndpointCircuitBreaker] = {}
         self._endpoint_breakers_lock = threading.Lock()
@@ -257,6 +268,16 @@ class SharedState(BaseSharedState):
 
 Requests = BaseRequests
 BenchmarkTool = BaseBenchmarkTool
+
+
+def _by_lower_chain(raw: Any) -> Dict[str, str]:
+    """Parse a per-chain mapping, given as JSON or a dict, with lower-case keys.
+
+    :param raw: the configured mapping.
+    :return: the mapping keyed by lower-case chain name.
+    """
+    values = json.loads(raw) if isinstance(raw, str) else dict(raw or {})
+    return {str(chain).lower(): value for chain, value in values.items()}
 
 
 class CoingeckoRateLimiter:
@@ -405,6 +426,27 @@ class Coingecko(Model, TypeCheckMixin):
         self.mech_max_delivery_rate: Optional[int] = kwargs.pop(
             "mech_max_delivery_rate", None
         )
+        # The standard off-chain mech request; off, the facilitator's own
+        # /mech/coingecko route.
+        self.mech_standard_route: bool = bool(kwargs.pop("mech_standard_route", True))
+        # The facilitator mech per chain, addressed by the standard route; its
+        # on-chain payment type picks the pre-deposit pot.
+        self.mech_facilitator_mech_addresses: Dict[str, str] = _by_lower_chain(
+            kwargs.pop("mech_facilitator_mech_addresses", "{}")
+        )
+        # That mech's payment type per chain, hex; needed by the standard
+        # route when the mech is not the client's built-in default.
+        self.mech_facilitator_payment_types: Dict[str, str] = _by_lower_chain(
+            kwargs.pop("mech_facilitator_payment_types", "{}")
+        )
+        # Until when paid calls skip the standard route after it answered 404.
+        self._standard_route_paused_until: float = 0.0
+        # The most one standard request may be charged, in the payment
+        # asset's base units; ``None`` signs twice the expected price.
+        limit = kwargs.pop("mech_delivery_rate_limit", None)
+        self.mech_delivery_rate_limit: Optional[int] = (
+            None if limit is None else int(limit)
+        )
         # A call the facilitator served is charged whether or not we waited.
         self.mech_request_timeout: float = float(
             kwargs.pop("mech_request_timeout", 180.0)
@@ -412,7 +454,9 @@ class Coingecko(Model, TypeCheckMixin):
         self.coin_from_address_endpoint: str = self._ensure(
             "coin_from_address_endpoint", kwargs, str
         )
-        # One session, or the adapter cannot replay an unresolved request.
+        # One session per route, or the adapter cannot replay an unresolved
+        # request.
+        self._mech_standard_session: Optional[requests.Session] = None
         self._mech_session: Optional[requests.Session] = None
         super().__init__(*args, **kwargs)
 
@@ -452,22 +496,103 @@ class Coingecko(Model, TypeCheckMixin):
         """
         if not self.use_mech_facilitator:
             return x402_requests(account=signer)
-        if self._mech_session is not None:
-            return self._mech_session
+        standard = self._standard_route_in_use()
+        cached = self._mech_standard_session if standard else self._mech_session
+        if cached is not None:
+            return cached
         chain = self.mech_chain.lower()
         safe_address = self.context.params.safe_contract_addresses.get(chain)
         if not safe_address:
             raise ValueError(f"no Safe address configured for chain {chain!r}")
+        if standard:
+            self._mech_standard_session = mech_standard_requests(
+                signer,
+                safe_address=safe_address,
+                chain=chain,
+                api="coingecko",
+                facilitator_base_url=self.mech_facilitator_base_url,
+                delivery_rate_limit=self.mech_delivery_rate_limit,
+                mech_address=self.mech_facilitator_mech_addresses.get(chain),
+                payment_type=self._payment_type(chain),
+                total_deadline_secs=self.mech_request_timeout,
+            )
+            return self._mech_standard_session
         self._mech_session = mech_requests(
             signer,
             safe_address=safe_address,
             chain=chain,
             api="coingecko",
             facilitator_base_url=self.mech_facilitator_base_url,
-            max_delivery_rate=self.mech_max_delivery_rate,
+            max_delivery_rate=self._facilitator_route_rate_cap(chain),
             total_deadline_secs=self.mech_request_timeout,
         )
         return self._mech_session
+
+    def _payment_type(self, chain: str) -> Optional[bytes]:
+        """The configured payment type of the facilitator mech on ``chain``.
+
+        :param chain: the lower-case chain name.
+        :return: the 32-byte payment type, or None when not configured.
+        """
+        configured = self.mech_facilitator_payment_types.get(chain)
+        if not configured:
+            return None
+        return bytes.fromhex(configured.removeprefix("0x"))
+
+    def _standard_route_rate(self, chain: str) -> int:
+        """The price one standard-route call signs on ``chain``, in base units.
+
+        :param chain: the lower-case chain name, one of ``FACILITATOR_MECHS``.
+        :return: the signed price.
+        """
+        if self.mech_delivery_rate_limit is not None:
+            return self.mech_delivery_rate_limit
+        payment_type = (
+            self._payment_type(chain) or FACILITATOR_MECHS[chain].payment_type
+        )
+        return default_limit(TOOL_COINGECKO, payment_type)
+
+    def _facilitator_route_rate_cap(self, chain: str) -> Optional[int]:
+        """The most one /mech/coingecko call may be charged, in base units.
+
+        A paused standard route leaves this one standing in for it, and the
+        stand-in is held to the price that route signs, so the detour costs
+        no more than the route it replaces. By then the chain has a known
+        facilitator mech, since only a refusal from that route pauses it.
+
+        :param chain: the lower-case chain name.
+        :return: the cap, or None when none applies.
+        """
+        caps = [self.mech_max_delivery_rate]
+        if self._standard_route_paused_until > 0.0:
+            caps.append(self._standard_route_rate(chain))
+        bounded = [cap for cap in caps if cap is not None]
+        return min(bounded) if bounded else None
+
+    def _standard_route_in_use(self) -> bool:
+        """Whether the next mech call goes by the standard route.
+
+        :return: True unless the route is off or paused after a 404.
+        """
+        return self.mech_standard_route and (
+            monotonic() >= self._standard_route_paused_until
+        )
+
+    def _pause_standard_route(self, exc: Exception) -> bool:
+        """Send mech calls by the /mech/coingecko route for a while.
+
+        :param exc: why the standard route was refused.
+        :return: False when the standard route was not in use, so the
+            refusal came from elsewhere and is not retried.
+        """
+        if not self._standard_route_in_use():
+            return False
+        self.context.logger.warning(
+            f"mech facilitator does not serve the standard route ({exc}); using "
+            f"its /mech/coingecko route for {STANDARD_ROUTE_RETRY_SECS:.0f} s"
+        )
+        self._standard_route_paused_until = monotonic() + STANDARD_ROUTE_RETRY_SECS
+        return True
 
     def request(
         self,
@@ -494,7 +619,13 @@ class Coingecko(Model, TypeCheckMixin):
                 else self.context.params.request_timeout
             )
             try:
-                response = session.get(url, headers=headers, timeout=timeout)
+                try:
+                    response = session.get(url, headers=headers, timeout=timeout)
+                except MechStandardRouteUnavailableError as exc:
+                    if not self._pause_standard_route(exc):
+                        raise
+                    session = self.paid_session(x402_signer)
+                    response = session.get(url, headers=headers, timeout=timeout)
                 success = response.status_code in HTTP_OK
                 return success, response.json()
             finally:
@@ -541,6 +672,18 @@ class Params(BaseParams):
         # Own slippage: the tiny top-up swap is refused at the trading slippage.
         self.x402_swap_slippage = self._ensure("x402_swap_slippage", kwargs, float)
         self.slippage_tolerance = self._ensure("slippage_tolerance", kwargs, float)
+        self.min_pool_entry_value_usd = self._ensure(
+            "min_pool_entry_value_usd", kwargs, float
+        )
+        self.reconcile_log_window_blocks = self._ensure(
+            "reconcile_log_window_blocks", kwargs, int
+        )
+        self.reconcile_log_lookback_blocks = self._ensure(
+            "reconcile_log_lookback_blocks", kwargs, int
+        )
+        self.reconcile_log_min_window_blocks = self._ensure(
+            "reconcile_log_min_window_blocks", kwargs, int
+        )
         self.allowed_dexs: List[str] = self._ensure("allowed_dexs", kwargs, List[str])
         self.balancer_vault_contract_addresses = json.loads(
             self._ensure("balancer_vault_contract_addresses", kwargs, str)
@@ -714,6 +857,17 @@ class Params(BaseParams):
         )
         self.velo_token_contract_addresses = json.loads(
             self._ensure("velo_token_contract_addresses", kwargs, str)
+        )
+        self.aero_metarouter_contract_addresses = json.loads(
+            self._ensure("aero_metarouter_contract_addresses", kwargs, str)
+        )
+        self.aero_non_fungible_position_manager_contract_addresses = json.loads(
+            self._ensure(
+                "aero_non_fungible_position_manager_contract_addresses", kwargs, str
+            )
+        )
+        self.aero_reward_token_contract_addresses = json.loads(
+            self._ensure("aero_reward_token_contract_addresses", kwargs, str)
         )
         # Root URL of the Safe Transaction Service the agent talks to.
         # Each fetcher derives its endpoint as

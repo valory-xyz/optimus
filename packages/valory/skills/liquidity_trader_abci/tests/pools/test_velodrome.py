@@ -39,6 +39,9 @@ from packages.valory.skills.liquidity_trader_abci.pools.velodrome import (
     VelodromePoolBehaviour,
     ZERO_ADDRESS,
 )
+from packages.valory.skills.liquidity_trader_abci.utils.tick_math import (
+    sqrt_price_x96_at_tick,
+)
 
 
 class _ConcreteVelodrome(VelodromePoolBehaviour):
@@ -57,6 +60,8 @@ def make_behaviour(**overrides: Any) -> VelodromePoolBehaviour:
     ctx.params.slippage_tolerance = 0.05  # 5%
     ctx.params.velodrome_router_contract_addresses = {}
     ctx.params.multisend_contract_addresses = {}
+    # Entry floor off by default; the guard has its own tests.
+    ctx.params.min_pool_entry_value_usd = 0.0
     b.__dict__["_context"] = ctx
     b.__dict__.update(overrides)
     return b
@@ -995,6 +1000,31 @@ class TestEnterStableVolatilePool:
         result = exhaust_generator(gen)
         assert result == ("0xtxhash", "0xrouter")
 
+    @pytest.mark.parametrize("value_usd", [0.49, 0.0])
+    def test_entry_below_the_minimum_or_unpriceable_sends_no_tx(
+        self, value_usd: float
+    ) -> None:
+        """A stable/volatile entry below the floor, or that cannot be priced ($0), builds no tx."""
+        b = make_behaviour()
+        b.params.velodrome_router_contract_addresses = {"optimism": "0xrouter"}
+        b.params.min_pool_entry_value_usd = 0.5
+        b._convert_amounts_to_usd = _mock_gen(value_usd)
+        b._query_add_liquidity_velodrome = MagicMock()
+        b.contract_interact = MagicMock()
+
+        result = exhaust_generator(
+            b._enter_stable_volatile_pool(
+                **{**self._base_kwargs(), "max_amounts_in": [100, 200]}
+            )
+        )
+
+        assert result == (None, None)
+        b._convert_amounts_to_usd.assert_called_once_with(
+            100, 200, "0xtokenA", "0xtokenB", "optimism"
+        )
+        b._query_add_liquidity_velodrome.assert_not_called()
+        b.contract_interact.assert_not_called()
+
     def test_slippage_capped_by_adjusted_amounts(self) -> None:
         """Minimum amounts are capped by adjusted_amounts (max_amounts_in)."""
         b = make_behaviour()
@@ -1804,6 +1834,8 @@ class TestEnterClPool:
         mock_rs = MagicMock()
         mock_rs.last_round_transition_timestamp = mock_ts
         b.context.state.round_sequence = mock_rs
+        # Unreadable live split: each band keeps the split cached at selection.
+        b._get_live_band_token_ratios = _mock_gen(None)
         return b
 
     # --- early returns --------------------------------------------------
@@ -2393,7 +2425,10 @@ class TestEnterClPool:
         ]
         b._get_cached_price_at_selection = MagicMock(return_value=_gen_return(1.0))
         b._check_price_movement = MagicMock(return_value=_gen_return(False))
-        b._get_sqrt_price_x96 = MagicMock(return_value=_gen_return(2**96))
+        # Price above the band, so the band is all token1.
+        b._get_sqrt_price_x96 = MagicMock(
+            return_value=_gen_return(sqrt_price_x96_at_tick(276_400))
+        )
         b._get_token_decimals = _mock_gen(18)
         b._calculate_band_investment_with_pool_price = MagicMock(return_value=1100)
         # All token1, slightly over max1 so the over-max scaling path runs.
@@ -2472,6 +2507,339 @@ class TestEnterClPool:
         assert result is not None
         assert len(result[0]) == 2
         assert result[1] == "0xPosMgr"
+
+    def _mint_calls_for_two_bands(self, b: VelodromePoolBehaviour) -> list:
+        """Enter a 99.2%/0.8% two-band position and return the mint calls."""
+        tr = [
+            [
+                {
+                    "tick_lower": 11,
+                    "tick_upper": 12,
+                    "allocation": 0.992,
+                    "token0_ratio": 0.52,
+                    "token1_ratio": 0.48,
+                },
+                {
+                    "tick_lower": 10,
+                    "tick_upper": 12,
+                    "allocation": 0.008,
+                    "token0_ratio": 0.52,
+                    "token1_ratio": 0.48,
+                },
+            ]
+        ]
+        b._get_cached_price_at_selection = _mock_gen(1.0)
+        b._check_price_movement = _mock_gen(False)
+        b._get_sqrt_price_x96 = _mock_gen(2**96)
+        b._get_token_decimals = _mock_gen(18)
+        b._calculate_band_investment_with_pool_price = MagicMock(return_value=1)
+        b._calculate_individual_token_amounts = MagicMock(
+            side_effect=[(496_000, 496_000), (4_000, 4_000)]
+        )
+        mint_calls: list = []
+
+        def rec_contract_interact(**kwargs):
+            """Record mint calls."""
+            mint_calls.append(kwargs)
+            yield
+            return "0xMint"
+
+        b.contract_interact = rec_contract_interact
+        result = exhaust(
+            b._enter_cl_pool(
+                "0xPool",
+                "0xSafe",
+                ["0xT0", "0xT1"],
+                "optimism",
+                [500_000, 500_000],
+                True,
+                tick_ranges=tr,
+                tick_spacing=1,
+            )
+        )
+        assert result == (["0xMint", "0xMint"], "0xPosMgr")
+        return mint_calls
+
+    def test_band_minimums_follow_the_band_deposit(self) -> None:
+        """Each band's minimums come from its own deposit, not the Safe balance."""
+        mint_calls = self._mint_calls_for_two_bands(self._make_b())
+
+        mins = [(c["amount0_min"], c["amount1_min"]) for c in mint_calls]
+        # slippage_tolerance is 1%
+        assert mins == [(491_040, 491_040), (3_960, 3_960)]
+
+    def test_live_split_overrides_the_cached_split(self) -> None:
+        """A band is split at the live price when the helper can be read."""
+        b = self._make_b()
+        b._get_live_band_token_ratios = _mock_gen((0.24, 0.76))
+        self._mint_calls_for_two_bands(b)
+
+        ratios = [
+            c.args[1:3] for c in b._calculate_individual_token_amounts.call_args_list
+        ]
+        assert ratios == [(0.24, 0.76), (0.24, 0.76)]
+
+    def test_cached_split_used_when_live_split_unreadable(self) -> None:
+        """A band keeps the split cached at selection when the helper cannot be read."""
+        b = self._make_b()
+        self._mint_calls_for_two_bands(b)
+
+        ratios = [
+            c.args[1:3] for c in b._calculate_individual_token_amounts.call_args_list
+        ]
+        assert ratios == [(0.52, 0.48), (0.52, 0.48)]
+
+
+class TestEnterClPoolEntryGuards:
+    """Tests for the per-band scaling, band dropping and entry floor of _enter_cl_pool."""
+
+    # At tick 0: the first band spans the price, the second sits above it
+    # (token0 only) and the third below it (token1 only).
+    IN_RANGE = {"tick_lower": -10, "tick_upper": 10, "allocation": 0.5}
+    TOKEN0_ONLY = {"tick_lower": 10, "tick_upper": 20, "allocation": 0.5}
+    TOKEN1_ONLY = {"tick_lower": -20, "tick_upper": -10, "allocation": 0.5}
+
+    _make_b = TestEnterClPool._make_b
+
+    def _mint_calls(
+        self,
+        b: Any,
+        bands: List[dict],
+        band_amounts: List[tuple],
+        max_amounts_in: List[int],
+        sqrt_price_x96: int = 2**96,
+    ) -> tuple:
+        """Enter ``bands`` with the given desired amounts; return the result and the mint calls."""
+        b._get_cached_price_at_selection = _mock_gen(1.0)
+        b._check_price_movement = _mock_gen(False)
+        b._get_sqrt_price_x96 = _mock_gen(sqrt_price_x96)
+        b._get_token_decimals = _mock_gen(6)
+        b._calculate_band_investment_with_pool_price = MagicMock(return_value=1)
+        b._calculate_individual_token_amounts = MagicMock(side_effect=band_amounts)
+        mint_calls: list = []
+
+        def rec_contract_interact(**kwargs):
+            """Record mint calls."""
+            mint_calls.append(kwargs)
+            yield
+            return "0xMint"
+
+        b.contract_interact = rec_contract_interact
+        result = exhaust(
+            b._enter_cl_pool(
+                "0xPool",
+                "0xSafe",
+                ["0xT0", "0xT1"],
+                "optimism",
+                max_amounts_in,
+                False,
+                tick_ranges=[[dict(band) for band in bands]],
+                tick_spacing=1,
+            )
+        )
+        return result, mint_calls
+
+    @staticmethod
+    def _amounts(mint_calls: list) -> List[tuple]:
+        return [(c["amount0_desired"], c["amount1_desired"]) for c in mint_calls]
+
+    def test_band_without_the_short_token_keeps_its_full_amount(self) -> None:
+        """Only the band needing the short token1 is scaled down."""
+        b = self._make_b()
+        _, mint_calls = self._mint_calls(
+            b,
+            [self.TOKEN0_ONLY, self.IN_RANGE],
+            [(3_000_000, 0), (2_000_000, 500)],
+            [5_687_067, 1],
+        )
+
+        assert self._amounts(mint_calls) == [(3_000_000, 0), (4_000, 1)]
+
+    def test_each_band_takes_the_smallest_factor_of_its_short_tokens(self) -> None:
+        """A band needing both short tokens takes the tighter factor; totals stay within max."""
+        b = self._make_b()
+        _, mint_calls = self._mint_calls(
+            b,
+            [self.TOKEN0_ONLY, self.IN_RANGE],
+            [(600, 0), (600, 1000)],
+            [900, 500],
+        )
+
+        assert self._amounts(mint_calls) == [(450, 0), (300, 500)]
+
+    def test_band_scaled_to_zero_of_a_needed_token_is_not_minted(self) -> None:
+        """Only the other band is minted."""
+        b = self._make_b()
+        result, mint_calls = self._mint_calls(
+            b,
+            [self.TOKEN0_ONLY, self.IN_RANGE],
+            [(3_000_000, 0), (2_000_000, 3_000_000)],
+            [5_000_000, 1],
+        )
+
+        assert self._amounts(mint_calls) == [(3_000_000, 0)]
+        assert result == (["0xMint"], "0xPosMgr")
+
+    def test_no_mintable_band_sends_no_mint(self) -> None:
+        """When every band is dropped the entry is abandoned."""
+        b = self._make_b()
+        result, mint_calls = self._mint_calls(
+            b, [self.IN_RANGE, self.IN_RANGE], [(10, 500), (10, 700)], [20, 1]
+        )
+
+        assert result == (None, None)
+        assert mint_calls == []
+
+    def test_band_too_small_to_mint_liquidity_is_dropped(self) -> None:
+        """A band whose amounts round to zero liquidity is dropped like an empty one."""
+        b = self._make_b()
+        cheap_token0_band = {
+            "tick_lower": -200_000,
+            "tick_upper": -100_000,
+            "allocation": 1.0,
+        }
+        result, mint_calls = self._mint_calls(
+            b,
+            [cheap_token0_band, self.TOKEN0_ONLY],
+            [(1, 0), (0, 0)],
+            [1, 0],
+            sqrt_price_x96=sqrt_price_x96_at_tick(-300_000),
+        )
+
+        assert result == (None, None)
+        assert mint_calls == []
+
+    def test_scaled_totals_never_exceed_the_max(self) -> None:
+        """Integer scaling keeps each token's total within its max."""
+        b = self._make_b()
+        max0 = 8_391_646_586_825_371_460
+        first = 3_501_332_431_411_006_492
+        _, mint_calls = self._mint_calls(
+            b,
+            [self.TOKEN0_ONLY, self.TOKEN0_ONLY],
+            [(first, 0), (max0 + 3_869 - first, 0)],
+            [max0, 0],
+        )
+
+        assert sum(a0 for a0, _ in self._amounts(mint_calls)) <= max0
+
+    @pytest.mark.parametrize("value_usd", [0.000593, 0.0])
+    def test_entry_below_the_minimum_or_unpriceable_sends_no_mint(
+        self, value_usd: float
+    ) -> None:
+        """A $0.000593 entry, or one that cannot be priced ($0), is not minted."""
+        b = self._make_b()
+        b.context.params.min_pool_entry_value_usd = 0.5
+        b._convert_amounts_to_usd = _mock_gen(value_usd)
+        result, mint_calls = self._mint_calls(
+            b, [self.TOKEN0_ONLY, self.TOKEN0_ONLY], [(593, 0), (0, 0)], [593, 0]
+        )
+
+        assert result == (None, None)
+        assert mint_calls == []
+        b._convert_amounts_to_usd.assert_called_once_with(
+            593, 0, "0xT0", "0xT1", "optimism"
+        )
+
+    def test_entry_at_the_minimum_is_minted(self) -> None:
+        """An entry worth exactly the minimum goes through, priced on the bands that are minted."""
+        b = self._make_b()
+        b.context.params.min_pool_entry_value_usd = 0.5
+        b._convert_amounts_to_usd = _mock_gen(0.5)
+        result, mint_calls = self._mint_calls(
+            b,
+            [self.TOKEN0_ONLY, self.TOKEN1_ONLY],
+            [(250_000, 0), (0, 250_000)],
+            [250_000, 250_000],
+        )
+
+        assert result == (["0xMint", "0xMint"], "0xPosMgr")
+        b._convert_amounts_to_usd.assert_called_once_with(
+            250_000, 250_000, "0xT0", "0xT1", "optimism"
+        )
+
+
+class TestIsEntryBelowMinimum:
+    """Tests for _is_entry_below_minimum."""
+
+    @pytest.mark.parametrize(
+        "value_usd, expected", [(0.49, True), (0.5, False), (0.0, True)]
+    )
+    def test_compares_the_usd_value_with_the_minimum(
+        self, value_usd: float, expected: bool
+    ) -> None:
+        """The priced amounts are compared with the floor; $0 (unpriceable) is below it."""
+        b = make_behaviour()
+        b.context.params.min_pool_entry_value_usd = 0.5
+        b._convert_amounts_to_usd = _mock_gen(value_usd)
+
+        assert (
+            exhaust(b._is_entry_below_minimum("optimism", ["0xA", "0xB"], [1, 2]))
+            is expected
+        )
+        b._convert_amounts_to_usd.assert_called_once_with(
+            1, 2, "0xA", "0xB", "optimism"
+        )
+
+    def test_zero_minimum_skips_pricing(self) -> None:
+        """A floor of 0 disables the guard without any price read."""
+        b = make_behaviour()
+        b._convert_amounts_to_usd = _mock_gen(0.0)
+        assert (
+            exhaust(b._is_entry_below_minimum("optimism", ["0xA", "0xB"], [1, 0]))
+            is False
+        )
+        b._convert_amounts_to_usd.assert_not_called()
+
+
+class TestGetLiveBandTokenRatios:
+    """Tests for _get_live_band_token_ratios."""
+
+    BAND = {"tick_lower": 11, "tick_upper": 12}
+
+    def _make_b(self, sqrt_ratios: List[int], amounts: tuple) -> Any:
+        b = make_behaviour()
+        b.get_velodrome_sqrt_ratio_at_tick = MagicMock(
+            side_effect=[_gen_return(r) for r in sqrt_ratios]
+        )
+        b.get_velodrome_amounts_for_liquidity = _mock_gen(amounts)
+        return b
+
+    @pytest.mark.parametrize(
+        "sqrt_price_x96, expected",
+        [(99, (1.0, 0.0)), (201, (0.0, 1.0))],
+    )
+    def test_price_outside_band(self, sqrt_price_x96: int, expected: tuple) -> None:
+        """A price below the band is all token0 and above it all token1."""
+        b = self._make_b([100, 200], (0, 0))
+        result = exhaust(
+            b._get_live_band_token_ratios("base", self.BAND, sqrt_price_x96)
+        )
+        assert result == expected
+
+    def test_price_inside_band_weights_token0_by_price(self) -> None:
+        """Inside the band, token0 is valued at the raw pool price."""
+        sqrt_price_x96 = 2 * 2**96  # raw price 4
+        b = self._make_b([2**96, 3 * 2**96], (100, 600))
+        result = exhaust(
+            b._get_live_band_token_ratios("base", self.BAND, sqrt_price_x96)
+        )
+        assert result == (0.4, 0.6)
+        b.get_velodrome_amounts_for_liquidity.assert_called_once_with(
+            "base", sqrt_price_x96, 2**96, 3 * 2**96, 10**30
+        )
+
+    @pytest.mark.parametrize(
+        "sqrt_ratios, amounts",
+        [([0, 200], (1, 1)), ([100, 0], (1, 1)), ([100, 200], (0, 0))],
+    )
+    def test_unreadable_helper_returns_none(
+        self, sqrt_ratios: List[int], amounts: tuple
+    ) -> None:
+        """An unreadable tick ratio or amount gives no split."""
+        b = self._make_b(sqrt_ratios, amounts)
+        result = exhaust(b._get_live_band_token_ratios("base", self.BAND, 150))
+        assert result is None
 
 
 class TestExitClPool:
@@ -2610,7 +2978,7 @@ class TestExitClPool:
         # Token 2 is not owned by the Safe (e.g. transferred externally).
         owners = {1: "0xSafe", 2: "0xOther", 3: "0xSafe"}
 
-        def owner_stub(token_id, chain):
+        def owner_stub(token_id, chain, protocol=None):
             """Owner stub."""
             yield
             return owners[token_id]
@@ -4563,6 +4931,20 @@ class TestGetGaugeAddress:
         result = exhaust_generator(b.get_gauge_address("0xPool", chain="optimism"))
         assert result is None
 
+    @pytest.mark.parametrize(
+        "answer, expected",
+        [(None, None), (ZERO_ADDRESS, ZERO_ADDRESS), ("", ZERO_ADDRESS)],
+    )
+    def test_read_tells_a_failed_lookup_from_no_gauge(
+        self, answer: Any, expected: Any
+    ) -> None:
+        """read_gauge_address is None only when the voter cannot be read."""
+        b = make_behaviour()
+        b.params.velodrome_voter_contract_addresses = {"optimism": "0xVoter"}
+        b.contract_interact = make_contract_interact([answer])
+        result = exhaust_generator(b.read_gauge_address("0xPool", chain="optimism"))
+        assert result == expected
+
 
 class TestStakeLpTokens:
     """Tests for stake_lp_tokens generator."""
@@ -4784,10 +5166,9 @@ class TestClaimRewards:
         """Zero pending rewards returns success with message."""
         b = make_behaviour()
         b.params.velodrome_voter_contract_addresses = {"optimism": "0xVoter"}
-        # 1: get_gauge in claim_rewards -> "0xGauge"
-        # 2: get_gauge in get_pending_rewards -> "0xGauge"
-        # 3: earned -> 0
-        b.contract_interact = make_contract_interact(["0xGauge", "0xGauge", 0])
+        # 1: get_gauge in claim_rewards -> "0xGauge" (reused by get_pending_rewards)
+        # 2: earned -> 0
+        b.contract_interact = make_contract_interact(["0xGauge", 0])
         result = exhaust_generator(
             b.claim_rewards("0xLP", chain="optimism", safe_address="0xSafe")
         )
@@ -4798,11 +5179,10 @@ class TestClaimRewards:
         """Claim tx failure returns error."""
         b = make_behaviour()
         b.params.velodrome_voter_contract_addresses = {"optimism": "0xVoter"}
-        # 1: get_gauge -> 0xGauge
-        # 2: get_gauge in get_pending_rewards -> 0xGauge
-        # 3: earned -> 100
-        # 4: claim_tx -> None
-        b.contract_interact = make_contract_interact(["0xGauge", "0xGauge", 100, None])
+        # 1: get_gauge -> 0xGauge (reused by get_pending_rewards)
+        # 2: earned -> 100
+        # 3: claim_tx -> None
+        b.contract_interact = make_contract_interact(["0xGauge", 100, None])
         result = exhaust_generator(
             b.claim_rewards("0xLP", chain="optimism", safe_address="0xSafe")
         )
@@ -4813,9 +5193,7 @@ class TestClaimRewards:
         """Happy path with rewards to claim."""
         b = make_behaviour()
         b.params.velodrome_voter_contract_addresses = {"optimism": "0xVoter"}
-        b.contract_interact = make_contract_interact(
-            ["0xGauge", "0xGauge", 100, "0xClaimTxHash"]
-        )
+        b.contract_interact = make_contract_interact(["0xGauge", 100, "0xClaimTxHash"])
         result = exhaust_generator(
             b.claim_rewards("0xLP", chain="optimism", safe_address="0xSafe")
         )

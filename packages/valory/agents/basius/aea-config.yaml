@@ -14,9 +14,9 @@ connections:
 - valory/ipfs:0.1.0:bafybeidob3tcdebjbm4ovwqoz4v2egf7nvoui3hu5on4o3apfchr6rpwwa
 - valory/ledger:0.19.0:bafybeicynh5l5f5f5jpx72qwzis7jvmxk5p4eqltk32uxbj2pgu2x4rqz4
 - valory/p2p_libp2p_client:0.1.0:bafybeielj3jso3wvrarp5n5rq7llpw4vgxybqiyensgjalb5ubfiawwhhu
-- valory/genai:0.1.0:bafybeibu5zmkjhtesernme7fow7m4kokfxjhykm6a3huskmuagbf2jkrku
+- valory/genai:0.1.0:bafybeic5jpt2szu7alvotkk4hkw4e4xb23psdppvo4auvddpok7axicz6e
 - valory/kv_store:0.1.0:bafybeib2tvoui6kndvrd2gpvs55rizpjee7mqjtjsfbr6fdp5hxslh6gd4
-- valory/x402:0.1.0:bafybeifhxkt7kaxfotnqnr6w4hxfjnjxf3uumr6psz3felj6pe5astyily
+- valory/x402:0.1.0:bafybeiaof4mhiohpod7d4djsub4ecb5qhutfr22vejvoamu3pll2xy4kvu
 contracts:
 - valory/gnosis_safe:0.1.0:bafybeiek7zs3r5c4wspwwuvnhunc2ddvccbsuy3xccedbjffju5eywp3ju
 - valory/gnosis_safe_proxy_factory:0.1.0:bafybeigr6ugkp6bxwnbkecktotekcjihabb6eudh3bgcnjfdorwosygile
@@ -29,12 +29,15 @@ contracts:
 - valory/sturdy_yearn_v3_vault:0.1.0:bafybeibbjzhu6vzrliz5kbf27f76wulcr5ngebvbqtneybolko3myisw4q
 - valory/velodrome_router:0.1.0:bafybeifokp7em6ziibuftu7e77u3x72k7dfidrmmxnfisxuiwnh64px42q
 - valory/velodrome_cl_pool:0.1.0:bafybeidwjgc3oja3itgkl5d35txrcyik337bqaiojsbsr65twuuhvg6vvm
-- valory/velodrome_non_fungible_position_manager:0.1.0:bafybeibirsub7leghnz43geueisn756r3zdvyluwrsznttoepsjxqj6nha
-- valory/velodrome_pool:0.1.0:bafybeics33fye5nqamuqasdtaipz6wet2b6ohknx2o427a6wlseymndizu
+- valory/velodrome_non_fungible_position_manager:0.1.0:bafybeiddfn5f6oxuv6pjg5vm36bxjcpgb6cca37utc2xy23btgbkbsapre
+- valory/velodrome_pool:0.1.0:bafybeigpjgshmzw3b3na76jk7ps4xsdpbbrfekvf5fbdmkepugmekksrke
 - valory/velodrome_sugar:0.1.0:bafybeiexfcqxwqdfaa73flnqni5jixoewllzu3limr3bqltqq5rqxapn6q
-- valory/velodrome_gauge:0.1.0:bafybeifi3yaumsux77zqbgtmv3gncuwgvvisloliyauadvgxl4j27trgkm
+- valory/velodrome_gauge:0.1.0:bafybeiehys5w47mznpuocwf5uzpjve6vyyzhachh3lvgina2xuvo4jyupi
 - valory/velodrome_voter:0.1.0:bafybeia4zguqn2dih6kswnlib6ssfvanisauz3clz5iafiz7xwrr6aglea
-- valory/velodrome_cl_gauge:0.1.0:bafybeihyci7aqcrefyy4uak245jq2ud2536c7lqjgmxuzwilfwtw7p2a4y
+- valory/velodrome_cl_gauge:0.1.0:bafybeieraap2rnlxbltxr5wlezw6gndqomwefuwzyqyfrgwh7bvm3qtq5q
+- valory/multicall3:0.1.0:bafybeif6bjsejf4vimvxxehxvhxkbankj733ctaup5cx7bdrs6gisierlq
+- valory/aero_metarouter:0.1.0:bafybeibzlccmbusjtfbma7lutmd5vrmqjqc55jroe2s7mouyubh34c4xre
+- valory/aero_cl_gauge_factory:0.1.0:bafybeiecm2vese2ecuveflclctkn6hfcdy7huzstbparem7o53bfsdpfva
 - valory/balancer_queries:0.1.0:bafybeihbexpjj6ho3ij7rxk4tzz3sowpa5ztawlf63y5fdmmom7xifpan4
 - valory/mech_activity:0.1.0:bafybeifpthgtqxob46nyk7zw2enbihm4mzben5mbbwm7qdx4axzllwyy6u
 - valory/balance_tracker_fixed_price_native:0.1.0:bafybeihyaxqkyw2ulroqlhpfcgkrwtrwkhshn35fdq2ystraezwyco3k4u
@@ -56,19 +59,19 @@ skills:
 - valory/abstract_abci:0.1.0:bafybeie5et43th2nta76cd3kpm3fmurd7oyzk3qxim76octvt56m6r2poi
 - valory/abstract_round_abci:0.1.0:bafybeifkxnvvgsldkb4rgejsoon2mvrmrnl7asy2nhenwss7hpwg3myflu
 - valory/funds_manager:0.1.0:bafybeiakhryfscssc474efrnpqevn7icn22f72jok65gkwxsercik4pthu
-- valory/liquidity_trader_abci:0.1.0:bafybeicrtkkh3smrtzbodl6habih7karubtota4oorhghul3jccpljdbuu
-- valory/optimus_abci:0.1.0:bafybeihjqnx6pedvjdalimache4zsi74frzncswygki4ztndsuwwxz7sjy
+- valory/liquidity_trader_abci:0.1.0:bafybeiesdgsyj4brvdzvggcewghsbnac7xe67cmqlxe24j4f5xe4a726by
+- valory/optimus_abci:0.1.0:bafybeib7dy3xgx3ptbwivnmxjh25hh26kjcm3za77prduyafb3ow4zcdja
 - valory/registration_abci:0.1.0:bafybeif4n2esdjvquomdkwktv7eolepskpo5jlqrfda2abxjqzy2ljsxzi
 - valory/reset_pause_abci:0.1.0:bafybeifrnmlscfiki7wojs6zasppefupd2wkjyq6orhdllfppjud7isrxi
 - valory/termination_abci:0.1.0:bafybeihkzdgk6bj6hsq7cc3i22e2bsmf2dthxu7nhw75s3rm5einhdhyfa
 - valory/transaction_settlement_abci:0.1.0:bafybeif3h5tz3kivvqfchb3xdfpnxwcr5zto5h62ffjr5hrrhpap7y75qi
 customs:
 - valory/merkl_pools_search:0.1.0:bafybeibfms3og3ppmwm6aworv7vrx5ifatcebzsycspqwgmkjbtomxl22y
-- valory/max_apr_selection:0.1.0:bafybeib2szveecjhwlu5aeww5umtso5sm4btogsrjuqg4tk5uormjmsppi
-- valory/balancer_pools_search:0.1.0:bafybeib3bc4xgzxbv473a2govkaxzxcreklzisczsiz3sbn33kixgy53re
-- valory/uniswap_pools_search:0.1.0:bafybeihzeranzyljdsxzwmdui4apye2xxuhxbiqcl65isxgcti35hxdyu4
-- valory/asset_lending:0.1.0:bafybeifiotxje5ndkdj673oo2uxfpj76fd32qjp7tpxbbdmidbzcqna23a
-- valory/velodrome_pools_search:0.1.0:bafybeib2veanj66kjrc5vqspjb3asit5kurwdqwahr5kefyy3akpeuquza
+- valory/max_apr_selection:0.1.0:bafybeighxlorrne56hwttrpfgm6mxj45eisrblb5rzt76ajnww3i64ag5q
+- valory/balancer_pools_search:0.1.0:bafybeigmjldmindiyi5l5nk4jj6cx6fvipqik3abofkcumtgepkmpgvx2i
+- valory/uniswap_pools_search:0.1.0:bafybeigxopf6rjyo6moloykjvet444z6xf6lxzxw47fkrfvv2r3trwcisq
+- valory/asset_lending:0.1.0:bafybeihd7plmdqyt2rnqxl5gcpbgqg44drn2uuwrawieclsrmaxgzdbzfq
+- valory/velodrome_pools_search:0.1.0:bafybeibzqzbuveqf464ry3tewpo5mypn4h3sjyamifbcjhberrdjbdo27m
 default_ledger: ethereum
 required_ledgers:
 - ethereum
@@ -178,6 +181,10 @@ config:
   mech_chain: ${MECH_CHAIN:str:optimism}
   mech_safe_addresses: ${SAFE_CONTRACT_ADDRESSES:dict:{"optimism":"0x0000000000000000000000000000000000000000"}}
   mech_max_delivery_rate: ${MECH_MAX_DELIVERY_RATE:int:100000}
+  mech_standard_route: ${MECH_STANDARD_ROUTE:bool:true}
+  mech_facilitator_mech_addresses: ${MECH_FACILITATOR_MECH_ADDRESSES:dict:{"optimism":"0xcB55661502c8AB004Ab79C58974f1284d803b3Bf","base":"0x131876A3542D0945f57886C59BE3dF55D651c8d6"}}
+  mech_facilitator_payment_types: ${MECH_FACILITATOR_PAYMENT_TYPES:dict:{"optimism":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3","base":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3"}}
+  mech_delivery_rate_limits: ${MECH_CHAT_DELIVERY_RATE_LIMITS:dict:{"optimism":30000,"base":30000}}
 ---
 public_id: valory/funds_manager:0.1.0
 type: skill
@@ -222,6 +229,10 @@ models:
       use_mech_facilitator: ${USE_MECH_FACILITATOR:bool:false}
       mech_facilitator_base_url: ${MECH_FACILITATOR_BASE_URL:str:https://x402.olas.autonolas.tech}
       mech_max_delivery_rate: ${MECH_MAX_DELIVERY_RATE:int:100000}
+      mech_standard_route: ${MECH_STANDARD_ROUTE:bool:true}
+      mech_facilitator_mech_addresses: ${MECH_FACILITATOR_MECH_ADDRESSES:str:{"optimism":"0xcB55661502c8AB004Ab79C58974f1284d803b3Bf","base":"0x131876A3542D0945f57886C59BE3dF55D651c8d6"}}
+      mech_facilitator_payment_types: ${MECH_FACILITATOR_PAYMENT_TYPES:str:{"optimism":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3","base":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3"}}
+      mech_delivery_rate_limit: ${MECH_COINGECKO_DELIVERY_RATE_LIMIT:int:2000}
       mech_marketplace_addresses: ${MECH_MARKETPLACE_ADDRESSES:str:{"base":"0xf24eE42edA0fc9b33B7D41B06Ee8ccD2Ef7C5020"}}
       mech_pre_deposit_floor: ${MECH_PRE_DEPOSIT_FLOOR:int:150000}
       mech_pre_deposit_target: ${MECH_PRE_DEPOSIT_TARGET:int:500000}
@@ -343,7 +354,7 @@ models:
       balancer_graphql_endpoints: ${str:{"optimism":"https://api.studio.thegraph.com/query/75376/balancer-optimism-v2/version/latest","base":"https://api.studio.thegraph.com/query/24660/balancer-base-v2/version/latest","mode":"https://api.studio.thegraph.com/query/75376/balancer-mode-v2/version/latest"}}
       target_investment_chains: ${TARGET_INVESTMENT_CHAINS:list:["optimism"]}
       staking_chain: ${str:optimism}
-      file_hash_to_strategies: ${FILE_HASH_TO_STRATEGIES:str:{"bafybeib2szveecjhwlu5aeww5umtso5sm4btogsrjuqg4tk5uormjmsppi":"max_apr_selection","bafybeib3bc4xgzxbv473a2govkaxzxcreklzisczsiz3sbn33kixgy53re":"balancer_pools_search","bafybeihzeranzyljdsxzwmdui4apye2xxuhxbiqcl65isxgcti35hxdyu4":"uniswap_pools_search","bafybeifiotxje5ndkdj673oo2uxfpj76fd32qjp7tpxbbdmidbzcqna23a":"asset_lending","bafybeib2veanj66kjrc5vqspjb3asit5kurwdqwahr5kefyy3akpeuquza":"velodrome_pools_search"}}
+      file_hash_to_strategies: ${FILE_HASH_TO_STRATEGIES:str:{"bafybeighxlorrne56hwttrpfgm6mxj45eisrblb5rzt76ajnww3i64ag5q":"max_apr_selection","bafybeigmjldmindiyi5l5nk4jj6cx6fvipqik3abofkcumtgepkmpgvx2i":"balancer_pools_search","bafybeigxopf6rjyo6moloykjvet444z6xf6lxzxw47fkrfvv2r3trwcisq":"uniswap_pools_search","bafybeihd7plmdqyt2rnqxl5gcpbgqg44drn2uuwrawieclsrmaxgzdbzfq":"asset_lending","bafybeibzqzbuveqf464ry3tewpo5mypn4h3sjyamifbcjhberrdjbdo27m":"velodrome_pools_search"}}
       strategies_kwargs: ${str:{"merkl_pools_search":{"balancer_graphql_endpoints":{"optimism":"https://api.studio.thegraph.com/query/75376/balancer-optimism-v2/version/latest","base":"https://api.studio.thegraph.com/query/24660/balancer-base-v2/version/latest","mode":"https://api.studio.thegraph.com/query/75376/balancer-mode-v2/version/latest"},"merkl_fetch_campaign_args":{"url":"https://api.merkl.xyz/v3/campaigns","creator":"","live":"false"}},"uniswap_pools_search":{"graphql_endpoints":{"optimism":"https://gateway.thegraph.com/api/575c6d9779719bc1ced85444c98441be/subgraphs/id/7SVwgBfXoWmiK6x1NF1VEo1szkeWLniqWN1oYsX3UMb5","base":"https://gateway.thegraph.com/api/575c6d9779719bc1ced85444c98441be/subgraphs/id/GqzP4Xaehti8KSfQmv3ZctFSjnSUYZ4En5NRsiTbvZpz"}},"balancer_pools_search":{"graphql_endpoint":"https://api-v3.balancer.fi/"},"velodrome_pools_search":{"graphql_endpoint":"https://gateway.thegraph.com/api/b8e4cf1b314c67d2a0109325046a7464/subgraphs/id/7tA4PY1VmbycJeoVtn2mjQK4NbozgwTuZgrxDTxzEDL1"},"asset_lending":{"endpoint":"https://us-central1-stu-dashboard-a0ba2.cloudfunctions.net/v2Aggregators","lending_asset":"0x4200000000000000000000000000000000000006"}}}
       available_protocols: ${list:["VELODROME"]}
       selected_hyper_strategy: ${str:max_apr_selection}
@@ -354,6 +365,10 @@ models:
       genai_api_key: ${str:""}
       genai_model: ${str:gemini-2.5-flash}
       slippage_tolerance: ${float:0.01}
+      min_pool_entry_value_usd: ${float:0.5}
+      reconcile_log_window_blocks: ${int:10000}
+      reconcile_log_lookback_blocks: ${int:302400}
+      reconcile_log_min_window_blocks: ${int:500}
       airdrop_started: ${bool:false}
       airdrop_contract_address: ${str:""}
       use_x402: ${bool:true}

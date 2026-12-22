@@ -6,7 +6,7 @@ aea_version: '>=2.0.0, <3.0.0'
 license: Apache-2.0
 fingerprint: {}
 fingerprint_ignore_patterns: []
-agent: valory/basius:0.1.0:bafybeicssjxrw5gg6xustbq32tvsda4yo2dmqaubxkhhoq7s4sz2uoevdq
+agent: valory/basius:0.1.0:bafybeiflan5corahmijgtag5oanxusbjvhgtjcjwnczpakokdz5c4p5rom
 number_of_agents: 1
 deployment:
   agent:
@@ -108,7 +108,7 @@ models:
       target_investment_chains: ${TARGET_INVESTMENT_CHAINS:list:["base"]}
       staking_chain: ${STAKING_CHAIN:str:base}
       initial_assets: ${INITIAL_ASSETS:str:{"base":{"0x0000000000000000000000000000000000000000":"ETH","0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913":"USDC"}}}
-      file_hash_to_strategies: ${FILE_HASH_TO_STRATEGIES:str:{"bafybeib2szveecjhwlu5aeww5umtso5sm4btogsrjuqg4tk5uormjmsppi":"max_apr_selection","bafybeib3bc4xgzxbv473a2govkaxzxcreklzisczsiz3sbn33kixgy53re":"balancer_pools_search","bafybeihzeranzyljdsxzwmdui4apye2xxuhxbiqcl65isxgcti35hxdyu4":"uniswap_pools_search","bafybeifiotxje5ndkdj673oo2uxfpj76fd32qjp7tpxbbdmidbzcqna23a":"asset_lending","bafybeib2veanj66kjrc5vqspjb3asit5kurwdqwahr5kefyy3akpeuquza":"velodrome_pools_search"}}
+      file_hash_to_strategies: ${FILE_HASH_TO_STRATEGIES:str:{"bafybeighxlorrne56hwttrpfgm6mxj45eisrblb5rzt76ajnww3i64ag5q":"max_apr_selection","bafybeigmjldmindiyi5l5nk4jj6cx6fvipqik3abofkcumtgepkmpgvx2i":"balancer_pools_search","bafybeigxopf6rjyo6moloykjvet444z6xf6lxzxw47fkrfvv2r3trwcisq":"uniswap_pools_search","bafybeihd7plmdqyt2rnqxl5gcpbgqg44drn2uuwrawieclsrmaxgzdbzfq":"asset_lending","bafybeibzqzbuveqf464ry3tewpo5mypn4h3sjyamifbcjhberrdjbdo27m":"velodrome_pools_search"}}
       strategies_kwargs: ${STRATEGIES_KWARGS:str:{"merkl_pools_search":{"balancer_graphql_endpoints":{"optimism":"https://api.studio.thegraph.com/query/75376/balancer-optimism-v2/version/latest","base":"https://api.studio.thegraph.com/query/24660/balancer-base-v2/version/latest","mode":"https://api.studio.thegraph.com/query/75376/balancer-mode-v2/version/latest"},"merkl_fetch_campaign_args":{"url":"https://api.merkl.xyz/v3/campaigns","creator":"","live":"false"}},"uniswap_pools_search":{"graphql_endpoints":{"optimism":"https://gateway.thegraph.com/api/575c6d9779719bc1ced85444c98441be/subgraphs/id/7SVwgBfXoWmiK6x1NF1VEo1szkeWLniqWN1oYsX3UMb5","base":"https://gateway.thegraph.com/api/575c6d9779719bc1ced85444c98441be/subgraphs/id/7SVwgBfXoWmiK6x1NF1VEo1szkeWLniqWN1oYsX3UMb5"}},"balancer_pools_search":{"graphql_endpoint":"https://api-v3.balancer.fi/"},"velodrome_pools_search":{"graphql_endpoint":"https://gateway.thegraph.com/api/b8e4cf1b314c67d2a0109325046a7464/subgraphs/id/A4Y1A82YhSLTn998BVVELC8eWzhi992k4ZitByvssxqA"},"asset_lending":{"endpoint":"https://us-central1-stu-dashboard-a0ba2.cloudfunctions.net/v2Aggregators","lending_asset":"0x4200000000000000000000000000000000000006"}}}
       available_protocols: ${AVAILABLE_PROTOCOLS:list:["BALANCER","UNISWAP_V3","STURDY","VELODROME"]}
       selected_hyper_strategy: ${SELECTED_HYPER_STRATEGY:str:max_apr_selection}
@@ -122,6 +122,10 @@ models:
       airdrop_started: ${AIRDROP_STARTED:bool:false}
       airdrop_contract_address: ${AIRDROP_CONTRACT_ADDRESS:str:""}
       slippage_tolerance: ${SLIPPAGE_TOLERANCE:float:0.01}
+      min_pool_entry_value_usd: ${MIN_POOL_ENTRY_VALUE_USD:float:0.5}
+      reconcile_log_window_blocks: ${RECONCILE_LOG_WINDOW_BLOCKS:int:10000}
+      reconcile_log_lookback_blocks: ${RECONCILE_LOG_LOOKBACK_BLOCKS:int:302400}
+      reconcile_log_min_window_blocks: ${RECONCILE_LOG_MIN_WINDOW_BLOCKS:int:500}
       genai_model: ${GENAI_MDOEL:str:gemini-2.5-flash}
       slippage_for_swap: ${SLIPPAGE_FOR_SWAP:float:0.005}
       x402_swap_slippage: ${X402_SWAP_SLIPPAGE:float:0.05}
@@ -155,6 +159,10 @@ models:
       use_mech_facilitator: ${USE_MECH_FACILITATOR:bool:false}
       mech_facilitator_base_url: ${MECH_FACILITATOR_BASE_URL:str:https://x402.olas.autonolas.tech}
       mech_max_delivery_rate: ${MECH_MAX_DELIVERY_RATE:int:100000}
+      mech_standard_route: ${MECH_STANDARD_ROUTE:bool:true}
+      mech_facilitator_mech_addresses: ${MECH_FACILITATOR_MECH_ADDRESSES:str:{"optimism":"0xcB55661502c8AB004Ab79C58974f1284d803b3Bf","base":"0x131876A3542D0945f57886C59BE3dF55D651c8d6"}}
+      mech_facilitator_payment_types: ${MECH_FACILITATOR_PAYMENT_TYPES:str:{"optimism":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3","base":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3"}}
+      mech_delivery_rate_limit: ${MECH_COINGECKO_DELIVERY_RATE_LIMIT:int:2000}
       mech_marketplace_addresses: ${MECH_MARKETPLACE_ADDRESSES:str:{"base":"0xf24eE42edA0fc9b33B7D41B06Ee8ccD2Ef7C5020"}}
       mech_pre_deposit_floor: ${MECH_PRE_DEPOSIT_FLOOR:int:150000}
       mech_pre_deposit_target: ${MECH_PRE_DEPOSIT_TARGET:int:500000}
@@ -220,6 +228,10 @@ config:
   mech_chain: ${MECH_CHAIN:str:base}
   mech_safe_addresses: ${SAFE_CONTRACT_ADDRESSES:dict:{"base":"0x0000000000000000000000000000000000000000"}}
   mech_max_delivery_rate: ${MECH_MAX_DELIVERY_RATE:int:100000}
+  mech_standard_route: ${MECH_STANDARD_ROUTE:bool:true}
+  mech_facilitator_mech_addresses: ${MECH_FACILITATOR_MECH_ADDRESSES:dict:{"optimism":"0xcB55661502c8AB004Ab79C58974f1284d803b3Bf","base":"0x131876A3542D0945f57886C59BE3dF55D651c8d6"}}
+  mech_facilitator_payment_types: ${MECH_FACILITATOR_PAYMENT_TYPES:dict:{"optimism":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3","base":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3"}}
+  mech_delivery_rate_limits: ${MECH_CHAT_DELIVERY_RATE_LIMITS:dict:{"optimism":30000,"base":30000}}
 ---
 public_id: valory/http_server:0.22.0
 type: connection

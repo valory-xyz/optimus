@@ -8,15 +8,16 @@ aea_version: '>=2.0.0, <3.0.0'
 fingerprint:
   __init__.py: bafybeiccxktek4ostfagk4x5gmi65muiuqmr2d4k7fvs22akqr7yiha2hq
   basius-ui-build/README.md: bafybeifzc2ewnutfkjquerpsnh3hvqjonyimvxscspfikehcd3fa4krt4e
-  basius-ui-build/assets/index-Cy94PaVB.js: bafybeifmugknxelq3f66an5e5r732lnegud5ovn3kidumam5mml67uv4u4
+  basius-ui-build/assets/index-V4z90yxi.js: bafybeihtmqq76sruid2eypuownkjwh2pfld2njods3ccdtc463j6nedira
   basius-ui-build/favicon.ico: bafybeigoxdaiyjbhlh3hq7b5myaowqlc22poxirhfjqzesxk4erea2e3pu
-  basius-ui-build/index.html: bafybeifast625uctggxf5par7mbhpahfdwztnflxrdsz5qfavypy7p2eaa
+  basius-ui-build/index.html: bafybeic4hezfzgrafctsxdabc6yfvcnbyxbkt3v3t3gq7d3ahm467zo4ym
   basius-ui-build/logos/basius-chat.png: bafybeic2ujg6kdkhdpbcg43kouti5xaf7dpg7sfwdrugl4whw5epspkpcy
   basius-ui-build/logos/modius-chat.png: bafybeigpfxxcza7y3r4v7qh5ymmjbh2dsofxqgdt2fdwdhe7ffr76xg3te
   basius-ui-build/logos/networks/base-network.png: bafybeibhgomi7lrzmb6drlmmu6wseh6mejqoe66bnxzc53oklpxu24nfqq
   basius-ui-build/logos/networks/mode-network.png: bafybeieacbmo2f6r7uc6i7ftvw6vl2epx4k3gc5rubz7z46ug6q6xc244a
   basius-ui-build/logos/networks/optimism-network.png: bafybeier5eew7564zbiwer7n76xpd5g6xhmuctm7e4cbjg247np75d6ayq
   basius-ui-build/logos/optimus-chat.png: bafybeiessqtxhcnh7ll34sw7ihg7ijbhcp4hbyngm4lqgx6sjppjuyaja4
+  basius-ui-build/logos/protocols/aero.png: bafybeih4brcviicfp77b23ong3ar2wpzddyhld4w6xdqbr6rsopjoirxza
   basius-ui-build/logos/protocols/aerodrome.png: bafybeifnftzdozw5hlzprt3cqo2fs3ft2pceqneivyeuewtlcrvxsywfsy
   basius-ui-build/logos/protocols/balancer.png: bafybeifffu2b22hfra5ojt2femrtzkj4irlegmd5tfxg7dnmxagrnqmlki
   basius-ui-build/logos/protocols/sturdy.png: bafybeiaipwep7gx6yxpzm7koklknr6clykkrepscfatb6qxnz4flcufx4u
@@ -56,7 +57,7 @@ fingerprint:
   composition.py: bafybeib5va5o4opqtbn5acx5ruj7e3rmim5sbuvql2ypurdo6vhbqeqe5i
   dialogues.py: bafybeicqqxvsqffqeo6cnp4rok45c74yb2a3m5a7twuzinc7ruk3o2635y
   fsm_specification.yaml: bafybeie7rrrmdeadlvfgvz5trfijgqxh535ikigyjlebninnn4goce4h7y
-  handlers.py: bafybeiakh4pdejavpmny2ojih73yfyene5m6jmrh4qibiy2zjc5mdt6hgq
+  handlers.py: bafybeihfyic5d7l7ksf4lai4udfe2wox3dwtt2esrdyabg5usejjqo3jgq
   models.py: bafybeicywu2sc6pjqxghh32iq67du4yn6iiqrhp7xazcklvuaf5zlnolle
   modius-ui-build/README.md: bafybeie62j2zjin57jc3npbxbpomfs6p4n7jkafpu2bniyyx2m3saq7b5a
   modius-ui-build/assets/agentsfun-chat-CQO2MvlO.png: bafybeibm5nhmhfa54gimrsjt7pupvw3bkg2ayr6nul5o5krlj67ivh26oy
@@ -104,15 +105,16 @@ fingerprint:
   modius-ui-build/logos/tokens/velo.png: bafybeibkwnpm6au5rpdleeanncussizzy5q3p7wz52wljuzlr3n7kbiewq
   modius-ui-build/logos/tokens/weth.png: bafybeie6swfujvdlkgjtg3vbjejhkiv6brb3zpjxqrvquzdkci375fpjde
   optimus-ui-build/README.md: bafybeifzc2ewnutfkjquerpsnh3hvqjonyimvxscspfikehcd3fa4krt4e
-  optimus-ui-build/assets/index-CicoC43S.js: bafybeib2ik6j4boym664udpv7gf7cddyhcdggkikggi5rksdlhiqhsisr4
+  optimus-ui-build/assets/index-SSNptVj8.js: bafybeihihwfq5kux5kswj6culbgeypzxoxdkx3uoq3lsomevl34wnr4g7q
   optimus-ui-build/favicon.ico: bafybeigoxdaiyjbhlh3hq7b5myaowqlc22poxirhfjqzesxk4erea2e3pu
-  optimus-ui-build/index.html: bafybeidnuivpjnbstogsluz4en7eiy2y4w4z2zpxzjlhcqx4qxk3lds7di
+  optimus-ui-build/index.html: bafybeihs3xusfeh5ustugr4z7ngxxpgkato5niznw5oaun7uq2b76f7gta
   optimus-ui-build/logos/basius-chat.png: bafybeic2ujg6kdkhdpbcg43kouti5xaf7dpg7sfwdrugl4whw5epspkpcy
   optimus-ui-build/logos/modius-chat.png: bafybeigpfxxcza7y3r4v7qh5ymmjbh2dsofxqgdt2fdwdhe7ffr76xg3te
   optimus-ui-build/logos/networks/base-network.png: bafybeibhgomi7lrzmb6drlmmu6wseh6mejqoe66bnxzc53oklpxu24nfqq
   optimus-ui-build/logos/networks/mode-network.png: bafybeieacbmo2f6r7uc6i7ftvw6vl2epx4k3gc5rubz7z46ug6q6xc244a
   optimus-ui-build/logos/networks/optimism-network.png: bafybeier5eew7564zbiwer7n76xpd5g6xhmuctm7e4cbjg247np75d6ayq
   optimus-ui-build/logos/optimus-chat.png: bafybeiessqtxhcnh7ll34sw7ihg7ijbhcp4hbyngm4lqgx6sjppjuyaja4
+  optimus-ui-build/logos/protocols/aero.png: bafybeih4brcviicfp77b23ong3ar2wpzddyhld4w6xdqbr6rsopjoirxza
   optimus-ui-build/logos/protocols/aerodrome.png: bafybeifnftzdozw5hlzprt3cqo2fs3ft2pceqneivyeuewtlcrvxsywfsy
   optimus-ui-build/logos/protocols/balancer.png: bafybeifffu2b22hfra5ojt2femrtzkj4irlegmd5tfxg7dnmxagrnqmlki
   optimus-ui-build/logos/protocols/sturdy.png: bafybeiaipwep7gx6yxpzm7koklknr6clykkrepscfatb6qxnz4flcufx4u
@@ -154,13 +156,13 @@ fingerprint:
   tests/test_composition.py: bafybeibdcool6op45ukjsc3lh6wrbbo6wpsvcanqqyogpx6orbtwdx3yrq
   tests/test_dialogues.py: bafybeihkh7wf7ul3c7r5ky3o2fsweiolbn3dlnkpbfln5kvf3fwz7yexwm
   tests/test_fund_requirements.py: bafybeih2x2yxjvh54kpzsrimdoaa6xlym4e5qjg5vphderxaowavvyx7vq
-  tests/test_handlers.py: bafybeiexl5vjwpsnh7wg6l7o3a4ujcavnbigfqebwocktagwzydr324lay
+  tests/test_handlers.py: bafybeia2tyiekrybjuxuhbncnie3nal3nvap4pslie2rmzdf7z5qzsho44
   tests/test_models.py: bafybeiashcolhjijpi7deibstjm35dgv3cajqwet577yl2vovvvgfzja7y
   tests/test_prompts.py: bafybeifmcxnaoxjz62yqdie45xmqtjlysufglyucpmdvluwayppsyo27ay
 fingerprint_ignore_patterns: []
 connections:
 - valory/http_server:0.22.0:bafybeihs6dufyaa5l4uorplzx3wiyna5qlq2x43tmyl3yonkl265vspdle
-- valory/genai:0.1.0:bafybeibu5zmkjhtesernme7fow7m4kokfxjhykm6a3huskmuagbf2jkrku
+- valory/genai:0.1.0:bafybeic5jpt2szu7alvotkk4hkw4e4xb23psdppvo4auvddpok7axicz6e
 - valory/kv_store:0.1.0:bafybeib2tvoui6kndvrd2gpvs55rizpjee7mqjtjsfbr6fdp5hxslh6gd4
 contracts: []
 protocols:
@@ -172,7 +174,7 @@ skills:
 - valory/registration_abci:0.1.0:bafybeif4n2esdjvquomdkwktv7eolepskpo5jlqrfda2abxjqzy2ljsxzi
 - valory/reset_pause_abci:0.1.0:bafybeifrnmlscfiki7wojs6zasppefupd2wkjyq6orhdllfppjud7isrxi
 - valory/termination_abci:0.1.0:bafybeihkzdgk6bj6hsq7cc3i22e2bsmf2dthxu7nhw75s3rm5einhdhyfa
-- valory/liquidity_trader_abci:0.1.0:bafybeicrtkkh3smrtzbodl6habih7karubtota4oorhghul3jccpljdbuu
+- valory/liquidity_trader_abci:0.1.0:bafybeiesdgsyj4brvdzvggcewghsbnac7xe67cmqlxe24j4f5xe4a726by
 - valory/transaction_settlement_abci:0.1.0:bafybeif3h5tz3kivvqfchb3xdfpnxwcr5zto5h62ffjr5hrrhpap7y75qi
 - valory/funds_manager:0.1.0:bafybeiakhryfscssc474efrnpqevn7icn22f72jok65gkwxsercik4pthu
 behaviours:
@@ -375,13 +377,20 @@ models:
       genai_api_key: test_genai_key
       genai_model: gemini-2.0-flash-exp
       staking_subgraph_endpoints: '{"mode": "https://gateway.thegraph.com/api/5c035877a4af18d178c96afe55ed41ae/subgraphs/id/Fe6oYUKbSGP7a16NowseTU82MVG9D2xWbBUCz4MPB4d4",
-        "optimism": "https://api.studio.thegraph.com/query/67875/olas-optimism-staking/version/latest",
+        "optimism": "https://gateway.thegraph.com/api/5c035877a4af18d178c96afe55ed41ae/subgraphs/id/2fe1izA4aVvBHVwbPzP1BqxLkoR9ebygWM9iHXwLCnPE",
         "base": "https://gateway.thegraph.com/api/5c035877a4af18d178c96afe55ed41ae/subgraphs/id/9etc5Ht8eQGghXrkbWJk2yMzNypCFTL46m1iLXqE2rnq"}'
       velodrome_slipstream_helper_contract_addresses: '{"mode":"0xD24a61656AB0d70994Ef5F42fE11AA95c0a1d329","optimism":"0xD45624bf2CB9f65ecbdF3067d21992b099b56202","base":"0x9c62ab10577fB3C20A22E231b7703Ed6D456CC7a"}'
       velodrome_voter_contract_addresses: '{"optimism":"0x41C914ee0c7E1A5edCD0295623e6dC557B5aBf3C","mode":"0x97cDBCe21B6fd0585d29E539B1B99dAd328a1123","base":"0x16613524e02ad97eDfeF371bC883F2F5d6C480A5"}'
       velodrome_rewards_sugar_contract_addresses: '{"optimism":"0xb8A82F0334E43C2Eb0AB5d799036965F7bf07Ba8","base":"0xD4aD2EeeB3314d54212A92f4cBBE684195dEfe3E"}'
       velo_token_contract_addresses: '{"optimism":"0x9560e827af36c94d2ac33a39bce1fe78631088db","mode":"0x7f9AdFbd38b669F03d1d11000Bc76b9AaEA28A81","base":"0x940181a94A35A4569E4529A3CDfB74e38FD98631"}'
+      aero_metarouter_contract_addresses: '{"optimism":"0x0fEf9e88A7b76BCDBF451780C6774FE32965Ee98","base":"0x0fEf9e88A7b76BCDBF451780C6774FE32965Ee98"}'
+      aero_non_fungible_position_manager_contract_addresses: '{"optimism":"0x4857DB576eE0e45F10525eC59527BfD10beeC60b","base":"0x4857DB576eE0e45F10525eC59527BfD10beeC60b"}'
+      aero_reward_token_contract_addresses: '{"optimism":"0xbdEaeA5205d16f34Cb40038052d91235D87B4C54","base":"0x3f5bF3EdAc59d650D8fDf9657a71F2f904A3a4Ee"}'
       slippage_tolerance: 0.01
+      min_pool_entry_value_usd: 0.5
+      reconcile_log_window_blocks: 10000
+      reconcile_log_lookback_blocks: 302400
+      reconcile_log_min_window_blocks: 500
       balancer_queries_contract_addresses: '{"optimism":"0xE39B5e3B6D74016b2F6A9673D7d7493B6DF549d5","mode":"0x36caC20dd805d128c1a6Dd16eeA845C574b5A17C","base":"0xE39B5e3B6D74016b2F6A9673D7d7493B6DF549d5"}'
       safe_api_url: https://rpc-gate.autonolas.tech/safe/tx-service
       safe_api_chain_slugs: '{"optimism":"oeth","base":"base"}'
@@ -419,6 +428,10 @@ models:
       use_mech_facilitator: false
       mech_facilitator_base_url: https://x402.olas.autonolas.tech
       mech_max_delivery_rate: 100000
+      mech_standard_route: true
+      mech_facilitator_mech_addresses: '{"optimism":"0xcB55661502c8AB004Ab79C58974f1284d803b3Bf","base":"0x131876A3542D0945f57886C59BE3dF55D651c8d6"}'
+      mech_facilitator_payment_types: '{"optimism":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3","base":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3"}'
+      mech_delivery_rate_limit: null
       mech_marketplace_addresses: '{"optimism":"0x46C0D07F55d4F9B5Eed2Fc9680B5953e5fd7b461"}'
       mech_pre_deposit_floor: 150000
       mech_pre_deposit_target: 500000

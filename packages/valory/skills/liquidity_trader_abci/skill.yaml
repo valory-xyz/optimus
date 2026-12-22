@@ -9,28 +9,28 @@ fingerprint:
   __init__.py: bafybeihpcaip2rjmczq5arpguqyhjabfwnh4iuus4bet2wctedojd5h73m
   behaviours/__init__.py: bafybeiaomv5fjuaabfbz6a4zfplxyqgnqghl6ztdq3ald5retam44lo6ye
   behaviours/agent_top_up.py: bafybeia4xeaipnrr2d2xy3rugbzrs4hppsebjd6gfcdy46bbov6po3e4rm
-  behaviours/base.py: bafybeibslvqz6oscloadb2eqxr4xo5uezhgascvxqimqguto7uwvwrs4im
-  behaviours/call_checkpoint.py: bafybeibewplociomxxwyghkbnxj6llyg4vmtudcsdw3sgwemo6jlir2qge
+  behaviours/base.py: bafybeie7fytc22vaxjpxmzltmpefndf5nzyirjo4ti2qcrwfssukqxzhri
+  behaviours/call_checkpoint.py: bafybeifdyhqhwqwzsdvhikmanpsbkdiq5z5zprxg4akceora43txsbqki4
   behaviours/check_staking_kpi_met.py: bafybeif5otdf6drh67omqypcypwm6nql34lu5wfclszmmm4x4pvpywp2ja
-  behaviours/decision_making.py: bafybeiegxnisdjpvk5xiugiu5ud6v5qphussqxebdbwdjnel7srqqvyqni
-  behaviours/evaluate_strategy.py: bafybeihphcu7roqiwfsnsr22rldfjjfi4j7awzjym2x55r6rnnkt2flbsa
-  behaviours/fetch_strategies.py: bafybeieqos435cxah3u6joyhgodabac3vdlyqc5ynskkbs3o47f33fllpu
+  behaviours/decision_making.py: bafybeiexyn4xud7ctqm7tjk5nbby2vq37epdpt2cek5hydpyoqxhymczsq
+  behaviours/evaluate_strategy.py: bafybeigcwtayyp7mgd57jdkatr5yxxysr7gz3lws2xw5x4iqctiylogh54
+  behaviours/fetch_strategies.py: bafybeibondydvhhjymr7mcagsihoszmdp74f6ckxhhypno7stx5kbiacb4
   behaviours/get_positions.py: bafybeiahv2p2x2pprlmghzypyjp3axfsuuerwspg6jhlpep7sr2tzvje4i
   behaviours/post_tx_settlement.py: bafybeic6bqmuntjk623v5o66jt65hlol5xbcxlkpnv5w7xic7zzwz3zgii
   behaviours/round_behaviour.py: bafybeidyq2pvzsqzunra7tfsmtavapg2xvl4irx73y532zgnbq6rnacwka
-  behaviours/withdraw_funds.py: bafybeiaekrve5ozaogcu6ufqcnkqgkapdtjrlknif3nswhu5xkl6r5eaxm
+  behaviours/withdraw_funds.py: bafybeiehqcalac2pncxn6nqmr36k5uwyx7ckmdp67lhjfth7xsoyrc5hxu
   dialogues.py: bafybeic5bdlovivzkv3jnj6khbs7tzukv64ucea7w7y3tn2tgsequb2u2i
   fsm_specification.yaml: bafybeih5zw2zkwd3acwakvlb5s3nlotf7sju52m7xmoq2e4i2aipmsfnfa
   handlers.py: bafybeigxkxtlzq53eedt3ig27gmyarv7gd63p2dgzi3oqdnyuyjhiffzqi
   io_/__init__.py: bafybeiemrhqu7ii7n7c63x26jxiwer7a545eanfcqgasbqe7wb7b3ynvmi
   io_/loader.py: bafybeictieroff4sy6qgc6zm2vfnzhoeqwfz4k5cb4ccfsaajxzlnqkoae
-  models.py: bafybeiawn3puh7haib5dezqny34zfgm3nn5vhyo4bl7tm4zhm7vig7x534
+  models.py: bafybeigflq6t5ny3mkxy3eqlr4px3xe4k3x4seciw7fxompo2s5r7bjave
   payloads.py: bafybeiaeabfwogbgl4zgad27buiksygixttgzpai236aauctx6wlot7icy
   pool_behaviour.py: bafybeidpz4kqbl5fpt2rtlmmdamnujbqu7rpdx726ntgsqsgeivwz3ylsu
   pools/__init__.py: bafybeigfi5svtn2csdf2nna6cfonjx7abkkwvfyt3sqmmtbcxvrv5vykpy
   pools/balancer.py: bafybeicmjq7itdf6hnsmbhxktb42ghzbdwmll56o66ex2ids6oiiql56ki
   pools/uniswap.py: bafybeihoegxrjsq6al3coxtrf5ljhewjz5m2py6nwwzefyoo7molc2fdsi
-  pools/velodrome.py: bafybeidqjtx4jwwuj7vcf3jgefams23okjutwoyrvnsbdvkz5fhkmhi32a
+  pools/velodrome.py: bafybeibe4bnnoc2u4fcjqwfsq6dmj4g7xlcmaqvgey2warkxwq4emixlcu
   rounds.py: bafybeifiosdc4wnyu2oq4ed37wscanjgkm4qetkgxdqkq36b5td5dtql44
   rounds_info.py: bafybeifbvr3fpzdbdmlfwczcbmonok6kb6l6fr5gwzmyyly2jcntyjgnoy
   states/__init__.py: bafybeie5h3g3ndkq4c7tnv6c25tp64fn3jwyaatsm4buwyz2qiakpecgoy
@@ -49,12 +49,17 @@ fingerprint:
   tests/behaviours/__init__.py: bafybeid4v4exhnsqpccfjqrrhxcpg3w72vrwdp6o54edbyjjy7duti3ydm
   tests/behaviours/test___init__.py: bafybeihhuzqn5hzh55thnd373puykfszzd6kxsugu5e4ra63l72edh55lu
   tests/behaviours/test_agent_top_up.py: bafybeicdlcuoa32ufxe2uozb6ifmh7ga35gm476oc6qlxdmwerxnigjasm
-  tests/behaviours/test_base.py: bafybeic7nbv6djppkyf2wncxszg26twqr4mtm4ag7j6zwaxwyqlo2aeorm
-  tests/behaviours/test_call_checkpoint.py: bafybeidfehszet7imqglv6rmlzd3gbvitxatvnts6voavv672vjv66w6m4
+  tests/behaviours/test_base.py: bafybeib4ma2p4zxbgdi3gighoyfymghuxnkvprjijpxlfljt2bizyfi5ha
+  tests/behaviours/test_base_aero.py: bafybeig7iwdq4cgivj6rikkic7snmxpom6vxjz5g62mojcgdesxwjmi3ty
+  tests/behaviours/test_call_checkpoint.py: bafybeic65psho5hcq54xqtqurpratx5cymlntpi7arclgjaxwawr5yhyzq
   tests/behaviours/test_check_staking_kpi_met.py: bafybeihac3lv5pe7y4wafnnru64i7mxaenowdhjk4ibpvukeh4rdpfq75u
-  tests/behaviours/test_decision_making.py: bafybeice7ccwcz6t7hqnoq7d6ny5oeszlryc4jxx24fm5lrz7a5vmq3mji
-  tests/behaviours/test_evaluate_strategy.py: bafybeidp5fpribp6yo3wzslefubosp5udgk3ndxguskaoor6rxi6zv36lq
-  tests/behaviours/test_fetch_strategies.py: bafybeigz4cy4ounfly7rbilnvani7iv7m4qe76ryw3by6i4353ob55cf5u
+  tests/behaviours/test_decision_making.py: bafybeiap7xca5wycdcjtuaiik74iel7gf4xbfwyxakz7b7pbbycd7blwey
+  tests/behaviours/test_decision_making_aero.py: bafybeihygsjroz4kn4keprqlmvu2v4fsphki63pzyg7rit3g5neivbtzrq
+  tests/behaviours/test_evaluate_strategy.py: bafybeihpc63qup6vamz25ow2ojrqchx4uxjsnbb6mr5ya3tz47gxrstwmu
+  tests/behaviours/test_evaluate_strategy_aero.py: bafybeiaqegnfuujutfozx24sur4ti77mev2546bsazc2b24i6utgmtukji
+  tests/behaviours/test_fetch_strategies.py: bafybeifhnkiy6643c2jtjuutsbcsiypusnw2nado2fvluu3au5ta7cq33m
+  tests/behaviours/test_fetch_strategies_aero.py: bafybeicfe5tphkiqk4f4bc3r3t7vvnasscpqo7ohyfyupwhkx4b2yhaomu
+  tests/behaviours/test_fetch_strategies_reconcile.py: bafybeibwy4sbaqq6r6hejjv4riynm7dr6p7lbfw5qnyewi33krsjhltqga
   tests/behaviours/test_get_positions.py: bafybeiazf6f4lx2ycjxa5zthsufvrnvaqjkvvzfnf5ywuleoctoji5hchu
   tests/behaviours/test_post_tx_settlement.py: bafybeia33zapyb6pxx5g5gwpm5obouqqc7xnoulpvsddiy5wb6auq3d6sy
   tests/behaviours/test_round_behaviour.py: bafybeibktct2ifenyuxetu3nqhsrxg6rdj2enxxapu6x5m5mecpcwxn4je
@@ -64,7 +69,8 @@ fingerprint:
   tests/pools/__init__.py: bafybeid4v4exhnsqpccfjqrrhxcpg3w72vrwdp6o54edbyjjy7duti3ydm
   tests/pools/test_balancer.py: bafybeidj3dmmzkjc32dznwdqnuvdsvlwa27jsoazvjvvikbu57bhlze3qq
   tests/pools/test_uniswap.py: bafybeib5rnfzaya4an2t4odvca23ee5id7ejwbsjrfjnuy22jytg76b5qi
-  tests/pools/test_velodrome.py: bafybeibolzkmx4ucuam4cfza4zpmchitdt6sa2n63cph5mwjn4xl5fy2ja
+  tests/pools/test_velodrome.py: bafybeicoku2o7jnk4tz6clpq6a643fj5p3ghz36kbaelz23tl5ygwhxts4
+  tests/pools/test_velodrome_aero.py: bafybeig6opgnpwmklxkeak7ydewiryoytijhyqptu64ubnsitmjjdo6dae
   tests/states/__init__.py: bafybeid4v4exhnsqpccfjqrrhxcpg3w72vrwdp6o54edbyjjy7duti3ydm
   tests/states/test_agent_top_up.py: bafybeigifox4xpeldejkey3tmze7vyzt6fnocz3odhs3nheke42q3i55yi
   tests/states/test_base.py: bafybeicao5gyuph5jniva65gmuezi3uodffwv5qn7a3w7lti6j6tpqznbi
@@ -80,7 +86,7 @@ fingerprint:
   tests/test___init__.py: bafybeicv7zly4wifncnlfzbdjebvdacb5ovogo677elvamntrb23ea3hl4
   tests/test_dialogues.py: bafybeigxvkwchtbxlelauxdqug2eayeiafxcyrxxpzfwzqztcytf3l4zk4
   tests/test_handlers.py: bafybeieytuiapfnjeu5t2xrz6n6rvijuml3buyxvm4snqluooymtvuuj5i
-  tests/test_models.py: bafybeifoygkbm2y7rqceqdvzjq23zo5gdjp54dw66hxzg5nbq7pr344ria
+  tests/test_models.py: bafybeiha5a2rpwn4qcg6tuty6zchmhyygxz6brj7iglu2hz6froyvvflcm
   tests/test_payloads.py: bafybeihcdudmgszyf45ufvo2wimggakqoxpopcaq3ymytp37mvrfdfp5hi
   tests/test_pool_behaviour.py: bafybeifjmzgidcgv33kph6dspm5stlunwxb3qbmczhppcxq52v4rorurlu
   tests/test_rounds.py: bafybeigt3f7t7tjnqgxaquzo3yqym53aq2thoryc4u2wijdkf6cvyyz2uu
@@ -89,20 +95,24 @@ fingerprint:
   tests/utils/test_activity_goal.py: bafybeifwgetkgdeetnh6jt55smwjq73azjyb3vnuhflx6inojgm5x67vce
   tests/utils/test_agent_topup.py: bafybeibsw65zeheud5wzccjvtwjbuhnyj6qixobq2qvuvdps443hvr4cqy
   tests/utils/test_balancer_math.py: bafybeig4aixtnrm3oqewfba7m3v7boc6htpetkcdcpf35y35xzjpwh4drq
-  tests/utils/test_feed.py: bafybeico2bijghqxglw4lt3cajtfejnzn24le6oddy4rrvx3l5xmlt6rki
+  tests/utils/test_checkpoint.py: bafybeigktgfcazurmsgo7dnccn37zeinpqw2w4psjdzbef2bt6l3hbx5ke
+  tests/utils/test_feed.py: bafybeih77one3kcghcqkuycdv4idtnmgkeclx6md7qlclae2qro2y6h3nq
+  tests/utils/test_multicall.py: bafybeibotazduw64ls4v6wpohfrzbk2ypfk56qif7b4fwfybjw5uwx3b4q
   tests/utils/test_protocol_validation.py: bafybeibqqzpz3a63zklyxsusren2vgwnyu4jcb34wka24d2szctfciewuy
-  tests/utils/test_tick_math.py: bafybeie6vfua3xi25qhgtwfvuayzbxe3dnwd72jmiyqzcgf2jlxafixj4m
+  tests/utils/test_tick_math.py: bafybeih2ak57rmu34j5d6oraikn2reiujisjogjzm7uvn2acjvpp2cuj2u
   utils/__init__.py: bafybeiefovpcxnqaggn65tcrvbxguk763wo74y4mj2wevpcdv2hvkuskle
   utils/activity_goal.py: bafybeih6ljtcdoc3uec24jjelzqrmg5s4tdpywwjatkfxngdtncp3xqkha
   utils/agent_topup.py: bafybeifi4eu6jif5oe76rkkeosymmnxmc4mxst3valanm7akfjpdmmcpjm
   utils/balancer_math.py: bafybeiftkdxicyxcwbkncwhmnoafjaalratvijqdcj2kvqygtto62dbfhi
-  utils/feed.py: bafybeignad3ekorjckzv67w3o5hxm6tjufeppomqydgknq7nu7m43yptou
+  utils/checkpoint.py: bafybeih3fqejaigkndb2js3nd3qazfuldragtxpgciqa6mlqax4mvrjj4u
+  utils/feed.py: bafybeib6mmldhlb4rqtbnf6w3hrceybceeifxq2asmbsgapmk5whe7t5ca
+  utils/multicall.py: bafybeigb7sdcffuysifc7hhjkwlwl27gm6josghg742qznowbk7ktixa2a
   utils/protocol_validation.py: bafybeihzmkyug6cnsjgarutukq5q3biyhtrz2tyb64jva7zvwmle7kyfhq
-  utils/tick_math.py: bafybeiehijphwni4zfu57rhhbgdyxn5evyokvvckiwzmldmrbzg3nd7cmy
+  utils/tick_math.py: bafybeibjhnmg433x3kg6qzgb6vjvoofelyldwuelsndjvw5u3pvqgucr3y
 fingerprint_ignore_patterns: []
 connections:
 - valory/kv_store:0.1.0:bafybeib2tvoui6kndvrd2gpvs55rizpjee7mqjtjsfbr6fdp5hxslh6gd4
-- valory/x402:0.1.0:bafybeifhxkt7kaxfotnqnr6w4hxfjnjxf3uumr6psz3felj6pe5astyily
+- valory/x402:0.1.0:bafybeiaof4mhiohpod7d4djsub4ecb5qhutfr22vejvoamu3pll2xy4kvu
 contracts:
 - valory/gnosis_safe:0.1.0:bafybeiek7zs3r5c4wspwwuvnhunc2ddvccbsuy3xccedbjffju5eywp3ju
 - valory/balancer_weighted_pool:0.1.0:bafybeigmfzch747wwo3ahtea2g52qqraig2ixlofsnncs6spz2aemc7aju
@@ -119,11 +129,14 @@ contracts:
 - valory/sturdy_yearn_v3_vault:0.1.0:bafybeibbjzhu6vzrliz5kbf27f76wulcr5ngebvbqtneybolko3myisw4q
 - valory/velodrome_router:0.1.0:bafybeifokp7em6ziibuftu7e77u3x72k7dfidrmmxnfisxuiwnh64px42q
 - valory/velodrome_cl_pool:0.1.0:bafybeidwjgc3oja3itgkl5d35txrcyik337bqaiojsbsr65twuuhvg6vvm
-- valory/velodrome_non_fungible_position_manager:0.1.0:bafybeibirsub7leghnz43geueisn756r3zdvyluwrsznttoepsjxqj6nha
-- valory/velodrome_pool:0.1.0:bafybeics33fye5nqamuqasdtaipz6wet2b6ohknx2o427a6wlseymndizu
-- valory/velodrome_gauge:0.1.0:bafybeifi3yaumsux77zqbgtmv3gncuwgvvisloliyauadvgxl4j27trgkm
+- valory/velodrome_non_fungible_position_manager:0.1.0:bafybeiddfn5f6oxuv6pjg5vm36bxjcpgb6cca37utc2xy23btgbkbsapre
+- valory/velodrome_pool:0.1.0:bafybeigpjgshmzw3b3na76jk7ps4xsdpbbrfekvf5fbdmkepugmekksrke
+- valory/velodrome_gauge:0.1.0:bafybeiehys5w47mznpuocwf5uzpjve6vyyzhachh3lvgina2xuvo4jyupi
 - valory/velodrome_voter:0.1.0:bafybeia4zguqn2dih6kswnlib6ssfvanisauz3clz5iafiz7xwrr6aglea
-- valory/velodrome_cl_gauge:0.1.0:bafybeihyci7aqcrefyy4uak245jq2ud2536c7lqjgmxuzwilfwtw7p2a4y
+- valory/velodrome_cl_gauge:0.1.0:bafybeieraap2rnlxbltxr5wlezw6gndqomwefuwzyqyfrgwh7bvm3qtq5q
+- valory/multicall3:0.1.0:bafybeif6bjsejf4vimvxxehxvhxkbankj733ctaup5cx7bdrs6gisierlq
+- valory/aero_metarouter:0.1.0:bafybeibzlccmbusjtfbma7lutmd5vrmqjqc55jroe2s7mouyubh34c4xre
+- valory/aero_cl_gauge_factory:0.1.0:bafybeiecm2vese2ecuveflclctkn6hfcdy7huzstbparem7o53bfsdpfva
 - valory/velodrome_slipstream_helper:0.1.0:bafybeifsp624jkjurgvyey5z4crmltx5zo6x4vit7b6ll7fjafstalofsq
 protocols:
 - valory/contract_api:1.0.0:bafybeibld2xb5m7kyluiptkamp4nrt6oeomkohz7a3yppbv2oo7qw2e4la
@@ -267,6 +280,10 @@ models:
       slippage_for_swap: 0.08
       x402_swap_slippage: 0.05
       slippage_tolerance: 0.01
+      min_pool_entry_value_usd: 0.5
+      reconcile_log_window_blocks: 10000
+      reconcile_log_lookback_blocks: 302400
+      reconcile_log_min_window_blocks: 500
       balancer_vault_contract_addresses: '{"optimism":"0xBA12222222228d8Ba445958a75a0704d566BF2C8","base":"0xBA12222222228d8Ba445958a75a0704d566BF2C8","mode":"0xBA12222222228d8Ba445958a75a0704d566BF2C8"}'
       balancer_queries_contract_addresses: '{"optimism":"0xE39B5e3B6D74016b2F6A9673D7d7493B6DF549d5","mode":"0x36caC20dd805d128c1a6Dd16eeA845C574b5A17C","base":"0xE39B5e3B6D74016b2F6A9673D7d7493B6DF549d5"}'
       uniswap_position_manager_contract_addresses: '{"optimism":"0xC36442b4a4522E871399CD717aBDD847Ab11FE88","base":"0x03a520b32C04BF3bEEf7BEb72E919cf822Ed34f1"}'
@@ -345,6 +362,9 @@ models:
       velodrome_voter_contract_addresses: '{"optimism":"0x41C914ee0c7E1A5edCD0295623e6dC557B5aBf3C","mode":"0x97cDBCe21B6fd0585d29E539B1B99dAd328a1123","base":"0x16613524e02ad97eDfeF371bC883F2F5d6C480A5"}'
       velodrome_rewards_sugar_contract_addresses: '{"optimism":"0xb8A82F0334E43C2Eb0AB5d799036965F7bf07Ba8","base":"0xD4aD2EeeB3314d54212A92f4cBBE684195dEfe3E"}'
       velo_token_contract_addresses: '{"optimism":"0x9560e827af36c94d2ac33a39bce1fe78631088db","mode":"0x7f9AdFbd38b669F03d1d11000Bc76b9AaEA28A81","base":"0x940181a94A35A4569E4529A3CDfB74e38FD98631"}'
+      aero_metarouter_contract_addresses: '{"optimism":"0x0fEf9e88A7b76BCDBF451780C6774FE32965Ee98","base":"0x0fEf9e88A7b76BCDBF451780C6774FE32965Ee98"}'
+      aero_non_fungible_position_manager_contract_addresses: '{"optimism":"0x4857DB576eE0e45F10525eC59527BfD10beeC60b","base":"0x4857DB576eE0e45F10525eC59527BfD10beeC60b"}'
+      aero_reward_token_contract_addresses: '{"optimism":"0xbdEaeA5205d16f34Cb40038052d91235D87B4C54","base":"0x3f5bF3EdAc59d650D8fDf9657a71F2f904A3a4Ee"}'
       stoploss_threshold_multiplier: 0.43
       strategy_backoff_base_seconds: 1800
       strategy_backoff_max_seconds: 14400
@@ -373,6 +393,10 @@ models:
       use_mech_facilitator: false
       mech_facilitator_base_url: https://x402.olas.autonolas.tech
       mech_max_delivery_rate: 100000
+      mech_standard_route: true
+      mech_facilitator_mech_addresses: '{"optimism":"0xcB55661502c8AB004Ab79C58974f1284d803b3Bf","base":"0x131876A3542D0945f57886C59BE3dF55D651c8d6"}'
+      mech_facilitator_payment_types: '{"optimism":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3","base":"6406bb5f31a732f898e1ce9fdd988a80a808d36ab5d9a4a4805a8be8d197d5e3"}'
+      mech_delivery_rate_limit: null
       mech_marketplace_addresses: '{"optimism":"0x46C0D07F55d4F9B5Eed2Fc9680B5953e5fd7b461"}'
       mech_pre_deposit_floor: 150000
       mech_pre_deposit_target: 500000
